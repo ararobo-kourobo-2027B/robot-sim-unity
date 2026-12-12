@@ -50,6 +50,15 @@
 2. `gn10_pointcloud_localization` のパラメータで `map_source_type: "pcd"`, `map_file_path: "kourobo2027_static.pcd"` を指定して起動します。
 3. Unity を Play 状態にすると、`/livox/lidar` と `/livox/imu` を受信して `map -> base_link` の TF が推定されます。
 
+### Windows 版 Unity と WSL2 (Ubuntu 22.04) を連携させる場合
+Windows 側には `Assets/Ros2ForUnity/Plugins/Windows/x86_64` および `Assets/StreamingAssets/fastdds_windows_udp.xml`（UDPv4 専用・`maxMessageSize=1400`）を同梱しています。WSL2 側（`networkingMode=mirrored` 推奨）では以下の環境変数を設定して ROS 2 を起動してください。
+
+```bash
+source /opt/ros/humble/setup.bash
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+export FASTRTPS_DEFAULT_PROFILES_FILE=/mnt/c/<path-to-repo>/Assets/StreamingAssets/fastdds_windows_udp.xml
+```
+
 ---
 
 ## 4. STL 再変換・PCD 再生成コマンド

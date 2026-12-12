@@ -15,6 +15,7 @@
 using UnityEngine;
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Threading;
 using ROS2;
 
@@ -42,6 +43,11 @@ public class ROS2UnityComponent : MonoBehaviour
     private object mutex = new object();
     private double spinTimeout = 0.0001;
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    [DllImport("ucrtbase.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int _putenv_s(string varname, string value_string);
+#endif
+
     public bool Ok()
     {
         lock (mutex)
@@ -63,6 +69,20 @@ public class ROS2UnityComponent : MonoBehaviour
 
             try
             {
+                if (Application.platform == RuntimePlatform.WindowsEditor || Application.platform == RuntimePlatform.WindowsPlayer)
+                {
+                    if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FASTRTPS_DEFAULT_PROFILES_FILE")))
+                    {
+                        string winProfile = System.IO.Path.Combine(Application.streamingAssetsPath, "fastdds_windows_udp.xml");
+                        if (System.IO.File.Exists(winProfile))
+                        {
+                            Environment.SetEnvironmentVariable("FASTRTPS_DEFAULT_PROFILES_FILE", winProfile);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+                            try { _putenv_s("FASTRTPS_DEFAULT_PROFILES_FILE", winProfile); } catch { }
+#endif
+                        }
+                    }
+                }
                 ros2forUnity = new ROS2ForUnity();
                 nodes = new List<ROS2Node>();
                 ros2csNodes = new List<INode>();

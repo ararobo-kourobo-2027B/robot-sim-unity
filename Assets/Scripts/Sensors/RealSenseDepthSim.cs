@@ -3,8 +3,6 @@ using System.Diagnostics;
 using Unity.Collections;
 using UnityEngine;
 using ROS2;
-using RobotSim.Control;
-using RobotSim.Shooter;
 using Debug = UnityEngine.Debug;
 
 namespace RobotSim.Sensors
@@ -196,12 +194,6 @@ namespace RobotSim.Sensors
                 }
             }
 
-            var flyingClothPositions = SimpleClothShooter.GetAllFlyingClothPositions();
-            for (int f = 0; f < flyingClothPositions.Count; f++)
-            {
-                OverlayFlyingCloth(flyingClothPositions[f]);
-            }
-
             sensor_msgs.msg.Image colorMsg = new sensor_msgs.msg.Image();
             colorMsg.Header.Frame_id = frameId;
             colorMsg.Header.Stamp.Sec = sec;
@@ -239,69 +231,6 @@ namespace RobotSim.Sensors
             double[] pArr = new double[] { _fx, 0, _cx, 0, 0, _fy, _cy, 0, 0, 0, 1, 0 };
             Array.Copy(pArr, infoMsg.P, 12);
             _infoPub.Publish(infoMsg);
-        }
-
-        private void OverlayFlyingCloth(Vector3 clothWorldPos)
-        {
-            var motion = KinematicOmniDrive.GetMotionState();
-            Vector3 robotPos = motion.Position;
-            Quaternion r = motion.Rotation;
-            Quaternion invRobotRot = new Quaternion(-r.x, -r.y, -r.z, r.w);
-
-            // Cloth position in robot local Unity coordinates (x=right, y=up, z=forward)
-            Vector3 pRobotUnity = invRobotRot * (clothWorldPos - robotPos);
-            // Convert to ROS base_link (x=forward, y=left, z=up)
-            float bx = pRobotUnity.z;
-            float by = -pRobotUnity.x;
-            float bz = pRobotUnity.y;
-
-            // Camera offset in tracker_params.yaml: x=0.50, y=0.0, z=1.00, pitch=20 deg (upward), roll=90 deg
-            float dx = bx - 0.50f;
-            float dy = by;
-            float dz = bz - 1.00f;
-
-            // Pitch up by 20 deg around camera left axis:
-            float pitchRad = 20.0f * Mathf.Deg2Rad;
-            float cosP = Mathf.Cos(pitchRad);
-            float sinP = Mathf.Sin(pitchRad);
-
-            // Forward distance along optical Z axis (exact inverse of cuda_kernels.cu lines 142-147)
-            float zOpt = dx * cosP + dz * sinP;
-            if (zOpt <= 0.25f || zOpt >= 5.45f) return;
-
-            float xOpt = dx * sinP - dz * cosP;
-            float yOpt = dy;
-
-            int centerU = Mathf.RoundToInt(_fx * (xOpt / zOpt) + _cx);
-            int centerV = Mathf.RoundToInt(_fy * (yOpt / zOpt) + _cy);
-
-            int halfPatchU = Mathf.Clamp(Mathf.RoundToInt(_fx * (0.12f / zOpt)), 4, 80);
-            int halfPatchV = Mathf.Clamp(Mathf.RoundToInt(_fy * (0.12f / zOpt)), 4, 80);
-
-            ushort clothDepthMm = (ushort)Mathf.Clamp(Mathf.RoundToInt(zOpt * 1000.0f), 250, 15000);
-            byte lo = (byte)(clothDepthMm & 0xFF);
-            byte hi = (byte)((clothDepthMm >> 8) & 0xFF);
-
-            int vMin = Mathf.Max(0, centerV - halfPatchV);
-            int vMax = Mathf.Min(height - 1, centerV + halfPatchV);
-            int uMin = Mathf.Max(0, centerU - halfPatchU);
-            int uMax = Mathf.Min(width - 1, centerU + halfPatchU);
-
-            for (int v = vMin; v <= vMax; v++)
-            {
-                for (int u = uMin; u <= uMax; u++)
-                {
-                    int pixIdx = v * width + u;
-                    int dIdx = pixIdx * 2;
-                    _outDepthBytes[dIdx] = lo;
-                    _outDepthBytes[dIdx + 1] = hi;
-
-                    int cIdx = pixIdx * 3;
-                    _outRgb[cIdx] = 250;
-                    _outRgb[cIdx + 1] = 250;
-                    _outRgb[cIdx + 2] = 250;
-                }
-            }
         }
     }
 }

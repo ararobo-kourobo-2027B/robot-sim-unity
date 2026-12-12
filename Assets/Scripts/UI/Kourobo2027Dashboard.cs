@@ -56,22 +56,24 @@ namespace RobotSim.UI
             float yawRad = KinematicOmniDrive.SharedRobotYawRad;
             Vector3 rosVel = ROSCoordinateConverter.UnityToROSVelocity(KinematicOmniDrive.SharedLinearVelocityWorld);
 
-            GUILayout.BeginArea(new Rect(14, 14, 380, 220), GUI.skin.box);
-            GUILayout.Label("<b>Kourobo 2027 Sim (Mt. Fuji Climbing)</b>");
-            GUILayout.Label($"ROS Pose (map): x={rosPos.x:F2} m, y={rosPos.y:F2} m, yaw={yawRad * Mathf.Rad2Deg:F1} deg");
-            GUILayout.Label($"ROS Vel  (world): vx={rosVel.x:F2}, vy={rosVel.y:F2} m/s");
-            GUILayout.Label("Controls: [W/A/S/D] Move  [Q/E] Rotate  [R] Reset");
-            GUILayout.Label("ROS 2 Topics: /cmd_vel, /livox/lidar, /livox/imu, /camera/*");
+            GUIStyle labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 11 };
+            GUIStyle headerStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold };
+
+            GUILayout.BeginArea(new Rect(10, 10, 300, 148), GUI.skin.box);
+            GUILayout.Label("Kourobo 2027 Sim (Mt. Fuji Climbing)", headerStyle);
+            GUILayout.Label($"Pose: x={rosPos.x:F2}m, y={rosPos.y:F2}m, yaw={yawRad * Mathf.Rad2Deg:F1}deg", labelStyle);
+            GUILayout.Label($"Vel:  vx={rosVel.x:F2}, vy={rosVel.y:F2} m/s", labelStyle);
+            GUILayout.Label("Keys: [WASD] Move  [Q/E] Turn  [R] Reset", labelStyle);
 
             if (_inNoEntryZone)
             {
-                GUIStyle warnStyle = new GUIStyle(GUI.skin.label);
+                GUIStyle warnStyle = new GUIStyle(labelStyle);
                 warnStyle.normal.textColor = Color.yellow;
                 warnStyle.fontStyle = FontStyle.Bold;
-                GUILayout.Label("WARNING: Robot inside NO-ENTRY ZONE (Forced Retry)!", warnStyle);
+                GUILayout.Label("WARNING: NO-ENTRY ZONE!", warnStyle);
             }
 
-            if (GUILayout.Button("Reset to Start Zone (R)"))
+            if (GUILayout.Button("Reset Pose (R)", GUILayout.Height(20)))
             {
                 ResetRobotPose();
             }

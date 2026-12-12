@@ -165,8 +165,8 @@ namespace RobotSim.Editor
             specCam.backgroundColor = new Color(0.18f, 0.20f, 0.23f);
             specCam.clearFlags = CameraClearFlags.SolidColor;
             camObj.tag = "MainCamera";
-            camObj.transform.position = new Vector3(4.8f, 4.5f, -4.8f);
-            camObj.transform.LookAt(new Vector3(0f, 0.4f, 0f));
+            camObj.transform.position = new Vector3(5.8f, 5.2f, -5.8f);
+            camObj.transform.LookAt(new Vector3(0f, 0.25f, 0f));
 
             // 3. ROS2 Unity Manager
             GameObject ros2Obj = new GameObject("ROS2Manager");

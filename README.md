@@ -41,8 +41,9 @@
 | `/cmd_vel` | `geometry_msgs/msg/Twist` | Sub | ロボット速度指令 |
 | `/livox/lidar` | `sensor_msgs/msg/PointCloud2` | Pub | Mid-360 3D点群 |
 | `/livox/imu` | `sensor_msgs/msg/Imu` | Pub | Mid-360 内蔵IMU |
-| `/camera/color/image_raw` | `sensor_msgs/msg/Image` | Pub | RealSense RGB画像 |
-| `/camera/depth/image_rect_raw` | `sensor_msgs/msg/Image` | Pub | RealSense 深度画像 |
+| `/camera/camera/color/image_raw` | `sensor_msgs/msg/Image` | Pub | RealSense RGB画像 |
+| `/camera/camera/depth/image_rect_raw` | `sensor_msgs/msg/Image` | Pub | RealSense 深度画像 |
+| `/camera/camera/depth/camera_info` | `sensor_msgs/msg/CameraInfo` | Pub | RealSense カメラ内部パラメータ |
 
 ### 自己位置推定の起動例（Ubuntu / WSL2 / Jetson）
 1. 本リポジトリの `config/kourobo2027_static.pcd` を `gn10_pointcloud_localization` の `map/` へコピーします。

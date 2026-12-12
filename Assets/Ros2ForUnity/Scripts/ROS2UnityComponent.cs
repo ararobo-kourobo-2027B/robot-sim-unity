@@ -36,6 +36,7 @@ public class ROS2UnityComponent : MonoBehaviour
     private List<INode> ros2csNodes; // For performance in spinning
     private List<Action> executableActions;
     private bool initialized = false;
+    private bool unavailable = false;
     private bool quitting = false;
     private int interval = 2;  // Spinning / executor interval in ms
     private object mutex = new object();
@@ -45,9 +46,11 @@ public class ROS2UnityComponent : MonoBehaviour
     {
         lock (mutex)
         {
+            if (unavailable)
+                return false;
             if (ros2forUnity == null)
                 LazyConstruct();
-            return (nodes != null && ros2forUnity.Ok());
+            return (!unavailable && nodes != null && ros2forUnity != null && ros2forUnity.Ok());
         }
     }
 
@@ -55,13 +58,22 @@ public class ROS2UnityComponent : MonoBehaviour
     {
         lock (mutex)
         {        
-            if (ros2forUnity != null)
+            if (ros2forUnity != null || unavailable)
                 return;
 
-            ros2forUnity = new ROS2ForUnity();
-            nodes = new List<ROS2Node>();
-            ros2csNodes = new List<INode>();
-            executableActions = new List<Action>();
+            try
+            {
+                ros2forUnity = new ROS2ForUnity();
+                nodes = new List<ROS2Node>();
+                ros2csNodes = new List<INode>();
+                executableActions = new List<Action>();
+            }
+            catch (Exception ex) when (ex is System.IO.IOException || ex is DllNotFoundException || ex is TypeInitializationException)
+            {
+                unavailable = true;
+                ros2forUnity = null;
+                Debug.LogWarning($"[ROS2UnityComponent] ROS 2 plugins unavailable on this platform ({ex.GetType().Name}). Running in standalone offline mode.");
+            }
         }
     }
 
@@ -73,6 +85,8 @@ public class ROS2UnityComponent : MonoBehaviour
     public ROS2Node CreateNode(string name)
     {
         LazyConstruct();
+        if (unavailable || nodes == null)
+            return null;
 
         lock (mutex)
         {
@@ -107,6 +121,8 @@ public class ROS2UnityComponent : MonoBehaviour
     public void RegisterExecutable(Action executable)
     {
         LazyConstruct();
+        if (unavailable || executableActions == null)
+            return;
 
         lock (mutex)
         {

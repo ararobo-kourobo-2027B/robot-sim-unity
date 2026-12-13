@@ -101,6 +101,9 @@ namespace RobotSim.AI
         // A gripped bucket is kinematic and plows through whatever it meets, so it travels above the buckets
         // (0.255 m) and balls still resting in the storage.
         private const float StorageCarryLiftM = 0.32f;
+        // Placement stand accuracy and arm aim: the bucket passes a neighbouring placed bucket with ~3 cm to spare.
+        private const float PlaceStandPosTolM = 0.04f;
+        private const float PlaceAimYawTolRad = 0.015f;
         // The 90 mm timber on the tagmate boundary runs from the no-entry frame to the exchange zone. Standing at
         // |x| >= 0.56 keeps the swept chassis corner (half diagonal 0.4525 m) about 6 cm clear of it while turning.
         private const float SummitStandAbsX = 0.56f;
@@ -134,6 +137,7 @@ namespace RobotSim.AI
 
         private KouroboPropState _targetBucket;
         private KouroboPropState _targetBall;
+        private bool _placeAimed;
         private float _stateTimer;
         private MountainTier _plannedTier = MountainTier.Summit;
         private int _placementSlotIndex;
@@ -636,9 +640,10 @@ namespace RobotSim.AI
                 _mech.SetTargetPose(liftM, 0.0f);
             }
 
-            if (MoveTowardRos(standRos, yawRad, 0.10f, 0.12f))
+            if (MoveTowardRos(standRos, yawRad, PlaceStandPosTolM, 0.12f))
             {
                 CurrentState = AIState.ExtendAndPlace;
+                _placeAimed = false;
                 _stateTimer = 0f;
             }
         }
@@ -648,12 +653,27 @@ namespace RobotSim.AI
             string tierName = _plannedTier == MountainTier.Summit ? "山頂(×4)"
                             : _plannedTier == MountainTier.Hut ? "山小屋(×2)" : "登山口(×1)";
             StatusSummary = $"④ {tierName}へ上空リーチ設置";
-            _drive.SetExternalCommand(Vector3.zero, 0f);
 
             GetPlacementPlan(_plannedTier, _placementSlotIndex, out _, out _,
-                out float liftM, out float reachM, out Vector2 placeRos, out float placeZ);
+                out float liftM, out _, out Vector2 placeRos, out float placeZ);
 
-            _mech.SetTargetPose(liftM, reachM);
+            // The carried bucket hangs below the rims of the buckets already placed (the lift cannot clear them), and
+            // the next slot passes them with only a few centimetres to spare. Aim the arm straight at the slot from
+            // where the robot actually stopped, and hold that heading while it extends.
+            Vector3 currentRos = ROSCoordinateConverter.UnityToROSPosition(transform.position);
+            Vector2 toSlot = placeRos - new Vector2(currentRos.x, currentRos.y);
+            float aimYaw = Mathf.Atan2(toSlot.y, toSlot.x);
+            float aimErr = Mathf.DeltaAngle(_drive.InstanceYawRad * Mathf.Rad2Deg, aimYaw * Mathf.Rad2Deg) * Mathf.Deg2Rad;
+            _drive.SetExternalCommand(Vector3.zero, Mathf.Clamp(aimErr * 2.1f, -0.8f, 0.8f));
+            if (!_placeAimed)
+            {
+                _mech.SetTargetPose(liftM, 0.0f);
+                if (Mathf.Abs(aimErr) > PlaceAimYawTolRad && _stateTimer < 4.0f) return;
+                _placeAimed = true;
+                _stateTimer = 0f;
+            }
+
+            _mech.SetTargetPose(liftM, Mathf.Max(0f, toSlot.magnitude - GripForwardOffsetM));
 
             if ((_mech.IsAtTargetPose(0.04f) && _stateTimer >= 1.25f) || _stateTimer > 3.2f)
             {

@@ -1,8 +1,8 @@
 # Unity Pipeline でのエージェント操作
 
-このプロジェクトには公式 Unity Pipeline (`com.unity.pipeline`、`0.10.0-exp.1`)
-を導入しています。Unity 6000.0.85f1 と Unity CLI `1.0.0-beta.16` で接続を確認しています。
-Pipeline は実験版パッケージです。Editor を起動しておくと、エージェントからシーンの取得・編集、
+このプロジェクトには公式 Unity Pipeline (`com.unity.pipeline`、`1.1.0`)
+を導入しています。Unity 6000.0.51f1 と Unity CLI `1.3.0` で接続を確認しています。
+Editor を起動しておくと、エージェントからシーンの取得・編集、
 C# 実行、再コンパイル、Play Mode 操作、コンソール取得ができます。
 
 ## 初回セットアップ

@@ -19,4 +19,3 @@ Unity Editor の操作には `com.unity.pipeline` と Unity CLI を使います�
 - ROS 2 通信、機体の物理値、センサーの取得時刻・座標系・配信形式を変更した場合は、
   関連する `Assets/Scripts/Editor/*Verification.cs` の既存検証を実施します。
 - `Library/`、`Temp/`、`Logs/`、`UserSettings/` は生成物です。コミットしません。
-- 既存の uLoopMCP は併存しています。削除や設定変更は依頼の範囲でのみ行います。

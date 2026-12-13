@@ -8,9 +8,6 @@
 [Uu]ser[Ss]ettings/
 [Mm]emoryCaptures/
 
-# Asset origin tracking
-.uloop/
-
 # Visual Studio / VS Code
 .vs/
 .vscode/

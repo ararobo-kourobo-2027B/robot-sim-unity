@@ -1,6 +1,6 @@
 # Unity エージェント操作
 
-このリポジトリは Unity 6000.0.85f1 の ROS 2 ロボットシミュレータです。
+このリポジトリは Unity 6000.7.0f1 の ROS 2 ロボットシミュレータです。
 Unity Editor の操作には `com.unity.pipeline` と Unity CLI を使います。
 作業前に `.agents/skills/unity-pipeline/SKILL.md` と、そこから参照される
 導入済みパッケージの `Documentation~/` の該当ページを読んでください。

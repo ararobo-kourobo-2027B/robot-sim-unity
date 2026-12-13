@@ -32,7 +32,7 @@
 
 ## 2. クイックスタート（Unity単体での動作確認）
 
-1. **Unity 6 (`6000.0.51f1` 推奨)** で本プロジェクトを開きます。
+1. **Unity 6.7 (`6000.7.0f1`)** で本プロジェクトを開きます。
 2. `Assets/Scenes/Kourobo2027_SimScene.unity` を開きます（再生成したい場合はメニュー `RobotSim > Build Kourobo 2027 Scene` を実行）。
 3. **Play** ボタンを押します。
    - `W / A / S / D`: 前後左右移動

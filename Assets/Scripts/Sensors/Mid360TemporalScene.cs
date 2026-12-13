@@ -51,8 +51,8 @@ namespace RobotSim.Sensors
             public Func<Vector2[]> Fallback;
         }
 
-        private readonly Dictionary<int, Geometry> _meshes = new Dictionary<int, Geometry>();
-        private readonly Dictionary<int, History> _history = new Dictionary<int, History>();
+        private readonly Dictionary<EntityId, Geometry> _meshes = new Dictionary<EntityId, Geometry>();
+        private readonly Dictionary<EntityId, History> _history = new Dictionary<EntityId, History>();
         private readonly List<Geometry> _geometry = new List<Geometry>();
         private readonly List<Surface> _surfaces = new List<Surface>();
         private readonly List<Node> _top = new List<Node>();
@@ -60,8 +60,8 @@ namespace RobotSim.Sensors
         private readonly Queue<Slot> _pending = new Queue<Slot>();
         private struct Retired { public ComputeBuffer Buffer; public AsyncGPUReadbackRequest Fence; }
         private readonly List<Retired> _retired = new List<Retired>();
-        private readonly HashSet<int> _seen = new HashSet<int>();
-        private readonly List<int> _removed = new List<int>();
+        private readonly HashSet<EntityId> _seen = new HashSet<EntityId>();
+        private readonly List<EntityId> _removed = new List<EntityId>();
         private Surface[] _snapshot = Array.Empty<Surface>();
         private Node[] _topSnapshot = Array.Empty<Node>();
         private ComputeShader _shader;
@@ -104,7 +104,7 @@ namespace RobotSim.Sensors
                 var skin = renderer as SkinnedMeshRenderer;
                 Mesh mesh = skin != null ? skin.sharedMesh : filter != null ? filter.sharedMesh : null;
                 if (mesh == null) continue; // Lights, lines and particles are not triangle surfaces.
-                int id = renderer.GetInstanceID();
+                EntityId id = renderer.GetEntityId();
                 _seen.Add(id);
                 Transform transform = renderer.transform;
                 Vector3 position = transform.position;
@@ -136,12 +136,12 @@ namespace RobotSim.Sensors
                     previous.Geometry = geometry;
                     _geometryDirty = true;
                 }
-                else if (!_meshes.TryGetValue(mesh.GetInstanceID(), out geometry))
+                else if (!_meshes.TryGetValue(mesh.GetEntityId(), out geometry))
                 {
                     if (!mesh.isReadable)
                         throw new InvalidOperationException("MID360 needs readable triangle data: enable Read/Write on mesh '" + mesh.name + "'. Collider substitution is disabled.");
                     geometry = BuildGeometry(mesh, mesh.vertices, null);
-                    _meshes.Add(mesh.GetInstanceID(), geometry);
+                    _meshes.Add(mesh.GetEntityId(), geometry);
                     _geometry.Add(geometry);
                     _geometryDirty = true;
                 }
@@ -177,8 +177,8 @@ namespace RobotSim.Sensors
                 previous.Scale = scale;
             }
             _removed.Clear();
-            foreach (int id in _history.Keys) if (!_seen.Contains(id)) _removed.Add(id);
-            foreach (int id in _removed)
+            foreach (EntityId id in _history.Keys) if (!_seen.Contains(id)) _removed.Add(id);
+            foreach (EntityId id in _removed)
             {
                 var old = _history[id];
                 if (old.Bake != null)

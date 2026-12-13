@@ -5,12 +5,20 @@ Convert field.stl (mm, CAD coordinates) into:
   - Assets/Models/Field2027/bucket.obj (meters, single bucket centered at base)
   - Assets/Models/Field2027/ball.obj (meters, single ball centered at sphere center)
   - config/kourobo2027_map.json (ROS REP-103 & Unity coordinates of zones, mountain, props)
+
+The zone, mountain and obstacle sections of the JSON come from the official field drawing
+(競技フィールド図面 ver1, 2026-11-16) and rulebook (ver1, 2026-11-18), not from the STL.
+Only the initial bucket and ball positions are taken from the STL.
+
+  python tools/convert_field_stl.py               # full conversion (needs raw/field.stl)
+  python tools/convert_field_stl.py --zones-only  # rewrite the official sections, keep the props
 """
 
 import json
 import math
 import os
 import struct
+import sys
 from collections import deque
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,6 +30,195 @@ CONFIG_DIR = os.path.join(ROOT, "config")
 CENTER_X_MM = 3400.0
 CENTER_Y_MM = 3450.0
 FLOOR_Z_MM = 1.0
+
+# Official field dimensions on the ROS map frame (m). x: left/right, y: Tag1 -> Tag2, origin at the field center.
+# Plan view: 540 | 1212 | 1000 | 1296 | 1000 | 1212 | 540 across x, 2525 | 500 | 850 | 500 | 2525 along y.
+FENCE_INNER_HALF_X = 3.270    # inner face of the 150 mm L-section fence wall
+FENCE_INNER_HALF_Y = 3.320
+FLOOR_HALF_X = 3.250          # edge of the fence flange
+FLOOR_HALF_Y = 3.300
+SUMMIT_HALF_X = 0.648         # four 648 x 425 desks per level, two levels: 1296 x 850, H1520
+MOUNTAIN_HALF_Y = 0.425       # summit, huts and trailheads are all 850 deep
+HUT_OUTER_X = 1.648           # 1000 wide huts on both sides of the summit, H600
+TRAILHEAD_OUTER_X = 2.860     # trailhead floor runs from the hut to the storage tape (1212)
+NO_ENTRY_HALF_X = 0.558       # no-entry zone 1116 x 410 inside the 90 mm timber frame
+NO_ENTRY_FAR_Y = 0.835
+NO_ENTRY_FRAME_FAR_Y = 0.925  # outer edge of the frame
+TIMBER_HEIGHT = 0.090
+DIVIDER_HALF_X = 0.045        # 90 mm timber between the frame and the exchange zone
+EXCHANGE_HALF_X = 0.450       # exchange zone 900 x 1200 at the fence end of the tagmate boundary
+EXCHANGE_NEAR_Y = 2.100
+STORAGE_INNER_X = 2.900       # object storage 350 x 2400 along the side fence, from the tag boundary
+STORAGE_LENGTH_Y = 2.400
+STORAGE_TAPE_INNER_X = 2.860  # 40 mm tape, 3 mm thick, between the storage and the field
+STORAGE_TAPE_HEIGHT = 0.003
+START_INNER_X = 2.350         # start zones 900 x 900 in the corners
+START_INNER_Y = 2.400
+
+TAGS = (("tag1", -1.0), ("tag2", 1.0))
+SIDES = (("left", -1.0), ("right", 1.0))
+
+
+def _r(v):
+    return round(v + 0.0, 4)
+
+
+def _box(x0, x1, y0, y1):
+    return {"min_x": _r(min(x0, x1)), "max_x": _r(max(x0, x1)), "min_y": _r(min(y0, y1)), "max_y": _r(max(y0, y1))}
+
+
+def official_sections():
+    """Field, mountain, zone and obstacle sections of the map JSON, from the official drawing and rulebook."""
+    field = {
+        "outer_size_m": [6.80, 6.90],
+        "inner_floor_bounds_ros": _box(-FLOOR_HALF_X, FLOOR_HALF_X, -FLOOR_HALF_Y, FLOOR_HALF_Y),
+        "fence_height_m": 0.150,
+        "fence_inner_bounds_ros": _box(-FENCE_INNER_HALF_X, FENCE_INNER_HALF_X, -FENCE_INNER_HALF_Y, FENCE_INNER_HALF_Y),
+    }
+    mountain = {
+        "description": "Mt. Fuji: summit, huts and trailheads. It and its airspace are shared by both tags (II-1); "
+                       "objects count only on the own team's side (II-6).",
+        "shared_bounds_ros": _box(-TRAILHEAD_OUTER_X, TRAILHEAD_OUTER_X, -MOUNTAIN_HALF_Y, MOUNTAIN_HALF_Y),
+        "summit": {
+            "bounds_ros": _box(-SUMMIT_HALF_X, SUMMIT_HALF_X, -MOUNTAIN_HALF_Y, MOUNTAIN_HALF_Y),
+            "height_m": 1.520,
+            "multiplier": 4,
+        },
+        "hut": {
+            "description": "Two 1000 mm wide wooden boxes at |x| 0.648..1.648; bounds include the summit footprint.",
+            "bounds_ros": _box(-HUT_OUTER_X, HUT_OUTER_X, -MOUNTAIN_HALF_Y, MOUNTAIN_HALF_Y),
+            "height_m": 0.600,
+            "multiplier": 2,
+        },
+        "trailhead": {
+            "description": "Floor from the hut to the storage tape, |x| 1.648..2.860 (see trailhead_zones).",
+            "height_m": 0.0,
+            "multiplier": 1,
+        },
+    }
+
+    no_entry, exchange = [], []
+    for tag, sy in TAGS:
+        no_entry.append({
+            "id": f"no_entry_{tag}",
+            "tag": tag,
+            "description": "No-entry zone 1116x410 in front of the summit, inside the timber frame. "
+                           "Touching its floor is a forced retry; its airspace is allowed (II-7).",
+            "bounds_ros": _box(-NO_ENTRY_HALF_X, NO_ENTRY_HALF_X, sy * MOUNTAIN_HALF_Y, sy * NO_ENTRY_FAR_Y),
+        })
+        exchange.append({
+            "id": f"exchange_{tag}",
+            "tag": tag,
+            "description": "Object exchange zone 900x1200 on the tagmate boundary at the fence (II-4).",
+            "bounds_ros": _box(-EXCHANGE_HALF_X, EXCHANGE_HALF_X, sy * EXCHANGE_NEAR_Y, sy * FLOOR_HALF_Y),
+        })
+
+    trailheads, storages, team_areas, starts = [], [], [], []
+    for tag, sy in TAGS:
+        for side, sx in SIDES:
+            key = f"{tag}_{side}"
+            trailheads.append({
+                "id": f"trailhead_{key}",
+                "tag": tag,
+                "side": side,
+                "description": "Own team's side of the trailhead floor (x1).",
+                "bounds_ros": _box(sx * HUT_OUTER_X, sx * TRAILHEAD_OUTER_X, 0.0, sy * MOUNTAIN_HALF_Y),
+            })
+            storages.append({
+                "id": f"storage_{key}",
+                "tag": tag,
+                "side": side,
+                "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it (II-5).",
+                "bounds_ros": _box(sx * STORAGE_INNER_X, sx * FLOOR_HALF_X, 0.0, sy * STORAGE_LENGTH_Y),
+            })
+            team_areas.append({
+                "id": key,
+                "tag": tag,
+                "side": side,
+                "bounds_ros": _box(0.0, sx * FENCE_INNER_HALF_X, 0.0, sy * FENCE_INNER_HALF_Y),
+            })
+            starts.append({
+                "id": f"start_{key}",
+                "tag": tag,
+                "side": side,
+                "description": "Start zone 900x900; the robot (700 mm max at start) starts fully inside it.",
+                "bounds_ros": _box(sx * START_INNER_X, sx * FLOOR_HALF_X, sy * START_INNER_Y, sy * FLOOR_HALF_Y),
+                "spawn_ros": [_r(sx * 0.5 * (START_INNER_X + FLOOR_HALF_X)), _r(sy * 0.5 * (START_INNER_Y + FLOOR_HALF_Y)),
+                              0.0, round(-sy * math.pi / 2.0, 4)],
+            })
+
+    obstacles = []
+    for tag, sy in TAGS:
+        obstacles.append({
+            "id": f"no_entry_frame_{tag}",
+            "tag": tag,
+            "description": "90 mm timber frame (H90) around the no-entry zone, open toward the summit.",
+            "bounds_ros": _box(-SUMMIT_HALF_X, SUMMIT_HALF_X, sy * MOUNTAIN_HALF_Y, sy * NO_ENTRY_FRAME_FAR_Y),
+            "height_m": TIMBER_HEIGHT,
+        })
+        obstacles.append({
+            "id": f"center_divider_{tag}",
+            "tag": tag,
+            "description": "90 mm timber (H90) on the tagmate boundary between the frame and the exchange zone.",
+            "bounds_ros": _box(-DIVIDER_HALF_X, DIVIDER_HALF_X, sy * NO_ENTRY_FRAME_FAR_Y, sy * EXCHANGE_NEAR_Y),
+            "height_m": TIMBER_HEIGHT,
+        })
+        for side, sx in SIDES:
+            obstacles.append({
+                "id": f"storage_tape_{tag}_{side}",
+                "tag": tag,
+                "side": side,
+                "description": "40 mm tape, 3 mm thick, raised between the storage and the field.",
+                "bounds_ros": _box(sx * STORAGE_TAPE_INNER_X, sx * STORAGE_INNER_X, 0.0, sy * STORAGE_LENGTH_Y),
+                "height_m": STORAGE_TAPE_HEIGHT,
+            })
+
+    zones = {
+        "no_entry_zones": no_entry,
+        "exchange_zones": exchange,
+        "trailhead_zones": trailheads,
+        "object_storage_zones": storages,
+        "team_areas": team_areas,
+        "start_zones": starts,
+    }
+    return field, mountain, zones, obstacles
+
+
+def build_map_data(bucket_positions, ball_positions):
+    field, mountain, zones, obstacles = official_sections()
+    return {
+        "meta": {
+            "competition": "Kourobo 2027 - Mt. Fuji Climbing (富士登山)",
+            "source": "競技フィールド図面 ver1 (2026-11-16), ルールブック ver1 (2026-11-18); props from field.stl",
+            "ros_frame": "map (REP-103: X-right/east, Y-tag1_to_tag2, Z-up, units: m)",
+            "unity_conversion": "unity = (-ros_y, ros_z, ros_x)",
+            "stl_origin_offset_mm": [CENTER_X_MM, CENTER_Y_MM, FLOOR_Z_MM],
+        },
+        "field": field,
+        "mountain": mountain,
+        "zones": zones,
+        "obstacles": obstacles,
+        "props": {
+            "buckets": bucket_positions,
+            "balls": ball_positions,
+        },
+    }
+
+
+def write_map(map_data):
+    map_path = os.path.join(CONFIG_DIR, "kourobo2027_map.json")
+    with open(map_path, "w", encoding="utf-8") as f:
+        json.dump(map_data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    print(f"Wrote {map_path}")
+
+
+def rewrite_official_sections():
+    """Updates the official sections of the existing map JSON without touching the props or the STL outputs."""
+    map_path = os.path.join(CONFIG_DIR, "kourobo2027_map.json")
+    with open(map_path, encoding="utf-8") as f:
+        props = json.load(f)["props"]
+    write_map(build_map_data(props["buckets"], props["balls"]))
 
 
 def read_binary_stl(path):
@@ -223,189 +420,12 @@ def main():
             })
             ball_idx += 1
 
-    # 4. Build coordinate map JSON (ROS REP-103 meters)
-    # Note: Start zones, exchange zones, and no-entry zones are estimated from rulebook & STL geometry.
-    # Adjust exact tape dimensions once the official 2D field drawing is distributed.
-    map_data = {
-        "meta": {
-            "competition": "Kourobo 2027 - Mt. Fuji Climbing (富士登山)",
-            "ros_frame": "map (REP-103: X-right/east, Y-tag1_to_tag2, Z-up, units: m)",
-            "unity_conversion": "unity = (-ros_y, ros_z, ros_x)",
-            "stl_origin_offset_mm": [CENTER_X_MM, CENTER_Y_MM, FLOOR_Z_MM],
-        },
-        "field": {
-            "outer_size_m": [6.80, 6.90],
-            "inner_floor_bounds_ros": {"min_x": -3.25, "max_x": 3.25, "min_y": -3.30, "max_y": 3.30},
-            "fence_height_m": 0.150,
-            "fence_inner_bounds_ros": {"min_x": -3.27, "max_x": 3.27, "min_y": -3.32, "max_y": 3.32},
-        },
-        "mountain": {
-            "summit": {
-                "bounds_ros": {"min_x": -0.708, "max_x": 0.708, "min_y": -0.465, "max_y": 0.465},
-                "height_m": 1.520,
-                "multiplier": 4,
-            },
-            "hut": {
-                "bounds_ros": {"min_x": -1.648, "max_x": 1.648, "min_y": -0.425, "max_y": 0.425},
-                "height_m": 0.600,
-                "multiplier": 2,
-            },
-            "trailhead": {
-                "height_m": 0.0,
-                "multiplier": 1,
-            },
-        },
-        "zones": {
-            "no_entry_zones": [
-                {
-                    "id": "no_entry_tag1",
-                    "description": "Front of summit (Tag 1 side, estimated from STL 91mm base / rulebook)",
-                    "bounds_ros": {"min_x": -0.648, "max_x": 0.648, "min_y": -0.925, "max_y": -0.465},
-                },
-                {
-                    "id": "no_entry_tag2",
-                    "description": "Front of summit (Tag 2 side, estimated from STL 91mm base / rulebook)",
-                    "bounds_ros": {"min_x": -0.648, "max_x": 0.648, "min_y": 0.465, "max_y": 0.925},
-                },
-            ],
-            "exchange_zones": [
-                {
-                    "id": "exchange_tag1",
-                    "tag": "tag1",
-                    "description": "Object exchange zone (Tag 1 center-bottom boundary between tagmates, estimated)",
-                    "bounds_ros": {"min_x": -0.45, "max_x": 0.45, "min_y": -3.30, "max_y": -2.50},
-                },
-                {
-                    "id": "exchange_tag2",
-                    "tag": "tag2",
-                    "description": "Object exchange zone (Tag 2 center-top boundary between tagmates, estimated)",
-                    "bounds_ros": {"min_x": -0.45, "max_x": 0.45, "min_y": 2.50, "max_y": 3.30},
-                },
-            ],
-            "trailhead_zones": [
-                {
-                    "id": "trailhead_tag1_left",
-                    "tag": "tag1",
-                    "side": "left",
-                    "description": "Mt. Fuji trailhead zone around mountain base (Tag 1 left, estimated)",
-                    "bounds_ros": {"min_x": -1.95, "max_x": 0.0, "min_y": -1.35, "max_y": 0.0},
-                },
-                {
-                    "id": "trailhead_tag1_right",
-                    "tag": "tag1",
-                    "side": "right",
-                    "description": "Mt. Fuji trailhead zone around mountain base (Tag 1 right, estimated)",
-                    "bounds_ros": {"min_x": 0.0, "max_x": 1.95, "min_y": -1.35, "max_y": 0.0},
-                },
-                {
-                    "id": "trailhead_tag2_left",
-                    "tag": "tag2",
-                    "side": "left",
-                    "description": "Mt. Fuji trailhead zone around mountain base (Tag 2 left, estimated)",
-                    "bounds_ros": {"min_x": -1.95, "max_x": 0.0, "min_y": 0.0, "max_y": 1.35},
-                },
-                {
-                    "id": "trailhead_tag2_right",
-                    "tag": "tag2",
-                    "side": "right",
-                    "description": "Mt. Fuji trailhead zone around mountain base (Tag 2 right, estimated)",
-                    "bounds_ros": {"min_x": 0.0, "max_x": 1.95, "min_y": 0.0, "max_y": 1.35},
-                },
-            ],
-            "object_storage_zones": [
-                {
-                    "id": "storage_tag1_left",
-                    "tag": "tag1",
-                    "side": "left",
-                    "bounds_ros": {"min_x": -3.25, "max_x": -2.65, "min_y": -2.25, "max_y": -0.05},
-                },
-                {
-                    "id": "storage_tag1_right",
-                    "tag": "tag1",
-                    "side": "right",
-                    "bounds_ros": {"min_x": 2.65, "max_x": 3.25, "min_y": -2.25, "max_y": -0.05},
-                },
-                {
-                    "id": "storage_tag2_left",
-                    "tag": "tag2",
-                    "side": "left",
-                    "bounds_ros": {"min_x": -3.25, "max_x": -2.65, "min_y": 0.05, "max_y": 2.25},
-                },
-                {
-                    "id": "storage_tag2_right",
-                    "tag": "tag2",
-                    "side": "right",
-                    "bounds_ros": {"min_x": 2.65, "max_x": 3.25, "min_y": 0.05, "max_y": 2.25},
-                },
-            ],
-            "team_areas": [
-                {
-                    "id": "tag1_left",
-                    "tag": "tag1",
-                    "side": "left",
-                    "bounds_ros": {"min_x": -3.27, "max_x": 0.0, "min_y": -3.32, "max_y": 0.0},
-                },
-                {
-                    "id": "tag1_right",
-                    "tag": "tag1",
-                    "side": "right",
-                    "bounds_ros": {"min_x": 0.0, "max_x": 3.27, "min_y": -3.32, "max_y": 0.0},
-                },
-                {
-                    "id": "tag2_left",
-                    "tag": "tag2",
-                    "side": "left",
-                    "bounds_ros": {"min_x": -3.27, "max_x": 0.0, "min_y": 0.0, "max_y": 3.32},
-                },
-                {
-                    "id": "tag2_right",
-                    "tag": "tag2",
-                    "side": "right",
-                    "bounds_ros": {"min_x": 0.0, "max_x": 3.27, "min_y": 0.0, "max_y": 3.32},
-                },
-            ],
-            "start_zones": [
-                {
-                    "id": "start_tag1_left",
-                    "tag": "tag1",
-                    "side": "left",
-                    "bounds_ros": {"min_x": -3.25, "max_x": -2.25, "min_y": -3.30, "max_y": -2.30},
-                    "spawn_ros": [-2.75, -2.80, 0.0, 1.5708],
-                },
-                {
-                    "id": "start_tag1_right",
-                    "tag": "tag1",
-                    "side": "right",
-                    "bounds_ros": {"min_x": 2.25, "max_x": 3.25, "min_y": -3.30, "max_y": -2.30},
-                    "spawn_ros": [2.75, -2.80, 0.0, 1.5708],
-                },
-                {
-                    "id": "start_tag2_left",
-                    "tag": "tag2",
-                    "side": "left",
-                    "bounds_ros": {"min_x": -3.25, "max_x": -2.25, "min_y": 2.30, "max_y": 3.30},
-                    "spawn_ros": [-2.75, 2.80, 0.0, -1.5708],
-                },
-                {
-                    "id": "start_tag2_right",
-                    "tag": "tag2",
-                    "side": "right",
-                    "bounds_ros": {"min_x": 2.25, "max_x": 3.25, "min_y": 2.30, "max_y": 3.30},
-                    "spawn_ros": [2.75, 2.80, 0.0, -1.5708],
-                },
-            ],
-        },
-        "props": {
-            "buckets": bucket_positions,
-            "balls": ball_positions,
-        },
-    }
-
-    map_path = os.path.join(CONFIG_DIR, "kourobo2027_map.json")
-    with open(map_path, "w", encoding="utf-8") as f:
-        json.dump(map_data, f, indent=2, ensure_ascii=False)
-    print(f"Wrote {map_path}")
+    # 4. Build coordinate map JSON (ROS REP-103 meters): official zones + STL prop positions
+    write_map(build_map_data(bucket_positions, ball_positions))
 
 
 if __name__ == "__main__":
-    main()
+    if "--zones-only" in sys.argv[1:]:
+        rewrite_official_sections()
+    else:
+        main()

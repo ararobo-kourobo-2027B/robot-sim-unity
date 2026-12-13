@@ -22,7 +22,7 @@ namespace RobotSim.UI
         }
 
         [Header("Spawn Reset")]
-        [SerializeField] private Vector3 initialPositionUnity = new Vector3(2.80f, 0.02f, -2.75f);
+        [SerializeField] private Vector3 initialPositionUnity = new Vector3(2.85f, 0.02f, -2.80f);
         [SerializeField] private Quaternion initialRotationUnity = Quaternion.Euler(0f, -90f, 0f);
         [SerializeField] private bool showFullMatchHud = true;
 
@@ -35,8 +35,7 @@ namespace RobotSim.UI
         private SimCameraPreset _camPreset = SimCameraPreset.Overview;
         private AIDifficulty _currentAiDifficulty = AIDifficulty.Standard;
 
-        private static readonly Rect NoEntryTag1Ros = Rect.MinMaxRect(-0.648f, -0.925f, 0.648f, -0.465f);
-        private static readonly Rect NoEntryTag2Ros = Rect.MinMaxRect(-0.648f, 0.465f, 0.648f, 0.925f);
+        private Kourobo2027RuleConfig _fallbackConfig;
 
         public bool ShowFullMatchHud { get => showFullMatchHud; set => showFullMatchHud = value; }
         public bool InNoEntryZone { get; private set; }
@@ -103,8 +102,10 @@ namespace RobotSim.UI
             }
 
             Vector3 rosPos = ROSCoordinateConverter.UnityToROSPosition(transform.position);
-            Vector2 p2d = new Vector2(rosPos.x, rosPos.y);
-            InNoEntryZone = NoEntryTag1Ros.Contains(p2d) || NoEntryTag2Ros.Contains(p2d);
+            Kourobo2027RuleConfig cfg = _match != null && _match.Config != null
+                ? _match.Config
+                : (_fallbackConfig ??= Kourobo2027RuleConfig.LoadDefault());
+            InNoEntryZone = cfg.NoEntryTag1.Contains(rosPos.x, rosPos.y) || cfg.NoEntryTag2.Contains(rosPos.x, rosPos.y);
 
             if (showFullMatchHud)
             {
@@ -193,7 +194,7 @@ namespace RobotSim.UI
                     break;
                 case SimCameraPreset.ExchangeZoneTag1:
                     targetPos = ROSCoordinateConverter.ROSToUnityPosition(-1.6f, -4.2f, 2.2f);
-                    lookAt = ROSCoordinateConverter.ROSToUnityPosition(0f, -2.85f, 0.2f);
+                    lookAt = ROSCoordinateConverter.ROSToUnityPosition(0f, -2.70f, 0.2f);
                     break;
                 case SimCameraPreset.SummitAndNoEntry:
                     targetPos = ROSCoordinateConverter.ROSToUnityPosition(-2.5f, -2.5f, 2.7f);

@@ -17,56 +17,26 @@ namespace RobotSim.Editor
 {
     public static class Kourobo2027SimSetupEditor
     {
-        private const string FieldObjPath = "Assets/Models/Field2027/field_static.obj";
+        private const string FieldModelPath = "Assets/Models/Field2027/robocon2027_field.fbx";
+        // The FBX is authored with X = ROS x and -Z = ROS y. After Unity's FBX import (X negated),
+        // a +90 deg yaw maps it onto this project's Unity frame: unity = (-ros_y, ros_z, ros_x).
+        private static readonly Quaternion FieldModelRotation = Quaternion.Euler(0f, 90f, 0f);
+        // The FBX also contains static copies of the buckets and balls; the scene uses physics props instead.
+        private const string FieldModelStaticPropsGroup = "GameObjects";
+        private const string FieldModelFloorGroup = "Floor";
         private const string BucketObjPath = "Assets/Models/Field2027/bucket.obj";
         private const string BallObjPath = "Assets/Models/Field2027/ball.obj";
         private const string MapJsonPath = "config/kourobo2027_map.json";
         private const string ScenePath = "Assets/Scenes/Kourobo2027_SimScene.unity";
         private const string DemoScenePath = "Assets/Scenes/Kourobo2027_MaxScoreDemo.unity";
+        // Both robots of a tag share one chassis color, kept clear of the red/blue team colors of the props.
+        public static readonly Color Tag1Chassis = new Color(0.18f, 0.66f, 0.34f);
+        public static readonly Color Tag2Chassis = new Color(0.93f, 0.74f, 0.12f);
 
         [Serializable]
         private class MapData
         {
-            public ZonesData zones;
             public PropsData props;
-        }
-
-        [Serializable]
-        private class ZonesData
-        {
-            public ZoneItem[] no_entry_zones;
-            public ZoneItem[] exchange_zones;
-            public StartZoneItem[] start_zones;
-            public ZoneItem[] trailhead_zones;
-            public ZoneItem[] object_storage_zones;
-        }
-
-        [Serializable]
-        private class ZoneItem
-        {
-            public string id;
-            public string tag;
-            public string side;
-            public BoundsRos bounds_ros;
-        }
-
-        [Serializable]
-        private class StartZoneItem
-        {
-            public string id;
-            public string tag;
-            public string side;
-            public BoundsRos bounds_ros;
-            public float[] spawn_ros;
-        }
-
-        [Serializable]
-        private class BoundsRos
-        {
-            public float min_x;
-            public float max_x;
-            public float min_y;
-            public float max_y;
         }
 
         [Serializable]
@@ -135,26 +105,6 @@ namespace RobotSim.Editor
             }
         }
 
-        private static void CreateZoneOverlay(Transform parent, string name, BoundsRos b, Color color, float yHeight = 0.002f)
-        {
-            if (b == null) return;
-            float cxRos = 0.5f * (b.min_x + b.max_x);
-            float cyRos = 0.5f * (b.min_y + b.max_y);
-            float sxRos = Mathf.Abs(b.max_x - b.min_x);
-            float syRos = Mathf.Abs(b.max_y - b.min_y);
-
-            Vector3 centerUnity = ROSCoordinateConverter.ROSToUnityPosition(cxRos, cyRos, yHeight);
-            Vector3 scaleUnity = new Vector3(syRos, 0.002f, sxRos);
-
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.position = centerUnity;
-            go.transform.localScale = scaleUnity;
-            UnityEngine.Object.DestroyImmediate(go.GetComponent<BoxCollider>());
-            go.GetComponent<Renderer>().sharedMaterial = CreateMat($"Mat_{name}", color, 0f, 0.2f);
-        }
-
         public static void BuildSceneBatch()
         {
             BuildScene();
@@ -189,16 +139,11 @@ namespace RobotSim.Editor
         private static void BuildSceneCore(bool isMaxScoreDemo, string targetScenePath)
         {
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-            EnsureMeshReadable(FieldObjPath);
             EnsureMeshReadable(BucketObjPath);
             EnsureMeshReadable(BallObjPath);
 
-            var fieldAsset = AssetDatabase.LoadAssetAtPath<GameObject>(FieldObjPath);
             var bucketAsset = AssetDatabase.LoadAssetAtPath<GameObject>(BucketObjPath);
             var ballAsset = AssetDatabase.LoadAssetAtPath<GameObject>(BallObjPath);
-
-            if (fieldAsset == null)
-                throw new InvalidOperationException($"Missing field asset at {FieldObjPath}");
 
             MapData mapData = File.Exists(MapJsonPath)
                 ? JsonUtility.FromJson<MapData>(File.ReadAllText(MapJsonPath))
@@ -235,42 +180,27 @@ namespace RobotSim.Editor
                 ros2Obj.AddComponent<ROS2UnityComponent>();
             }
 
-            // 4. Static Field (origin-centered, meters, ROS REP-103 aligned)
+            // 4. Static Field (origin-centered, meters, ROS REP-103 aligned; zone markings come from the model)
             GameObject fieldRoot = new GameObject("Field2027");
-            GameObject fieldInstance = (GameObject)PrefabUtility.InstantiatePrefab(fieldAsset);
-            fieldInstance.name = "FieldStaticMesh";
-            fieldInstance.transform.SetParent(fieldRoot.transform, false);
+            InstantiateFieldModel(fieldRoot.transform);
 
-            Material fieldMat = CreateMat("Mat_FieldStatic", new Color(0.75f, 0.76f, 0.78f), 0.1f, 0.3f);
-            AssignMaterialRecursive(fieldInstance, fieldMat);
-            foreach (var mf in fieldInstance.GetComponentsInChildren<MeshFilter>(true))
-            {
-                if (mf.sharedMesh != null)
-                {
-                    var mc = mf.gameObject.AddComponent<MeshCollider>();
-                    mc.sharedMesh = mf.sharedMesh;
-                    mc.convex = false;
-                }
-            }
-
-            // 5. Zone Visual Overlays
-            BuildZoneOverlays(fieldRoot.transform, mapData);
-
-            // 6. Dynamic Props (12 Hollow Buckets + 24 Physics Balls)
+            // 5. Dynamic Props (12 Hollow Buckets + 24 Physics Balls)
             BuildProps(fieldRoot.transform, mapData, bucketAsset, ballAsset);
 
-            // 7. Match Manager
+            // 6. Match Manager
             GameObject matchObj = new GameObject("MatchManager");
             var matchMgr = matchObj.AddComponent<Kourobo2027MatchManager>();
 
-            // 8. Robots (Self + Tagmate + 2 Opponents)
+            // 7. Robots (Self + Tagmate + 2 Opponents), spawned at the start zone centers of the map config.
+            // Team colors are point-symmetric: Tag1 left red / right blue, Tag2 left blue / right red.
+            var ruleConfig = Kourobo2027RuleConfig.LoadDefault();
             BuildRobot(
                 name: "Robot_Tag1_Left",
                 displayName: "Self (Tag1-Red)",
                 tag: TagTeam.Tag1,
                 side: FieldSide.Left,
-                spawnRos: new Vector4(-2.75f, -2.80f, 0f, 1.5708f),
-                chassisColor: new Color(0.72f, 0.22f, 0.22f),
+                spawnRos: ruleConfig.GetSpawnRos(TagTeam.Tag1, FieldSide.Left),
+                chassisColor: Tag1Chassis,
                 isSelf: true,
                 enableAi: isMaxScoreDemo,
                 attachSensors: !isMaxScoreDemo,
@@ -281,8 +211,8 @@ namespace RobotSim.Editor
                 displayName: "Tagmate (Tag1-Blue)",
                 tag: TagTeam.Tag1,
                 side: FieldSide.Right,
-                spawnRos: new Vector4(2.75f, -2.80f, 0f, 1.5708f),
-                chassisColor: new Color(0.20f, 0.35f, 0.75f),
+                spawnRos: ruleConfig.GetSpawnRos(TagTeam.Tag1, FieldSide.Right),
+                chassisColor: Tag1Chassis,
                 isSelf: false,
                 enableAi: true,
                 attachSensors: false,
@@ -290,11 +220,11 @@ namespace RobotSim.Editor
 
             BuildRobot(
                 name: "Robot_Tag2_Left",
-                displayName: "Enemy-L (Tag2-Red)",
+                displayName: "Enemy-L (Tag2-Blue)",
                 tag: TagTeam.Tag2,
                 side: FieldSide.Left,
-                spawnRos: new Vector4(-2.75f, 2.80f, 0f, -1.5708f),
-                chassisColor: new Color(0.58f, 0.25f, 0.38f),
+                spawnRos: ruleConfig.GetSpawnRos(TagTeam.Tag2, FieldSide.Left),
+                chassisColor: Tag2Chassis,
                 isSelf: false,
                 enableAi: true,
                 attachSensors: false,
@@ -302,17 +232,17 @@ namespace RobotSim.Editor
 
             BuildRobot(
                 name: "Robot_Tag2_Right",
-                displayName: "Enemy-R (Tag2-Blue)",
+                displayName: "Enemy-R (Tag2-Red)",
                 tag: TagTeam.Tag2,
                 side: FieldSide.Right,
-                spawnRos: new Vector4(2.75f, 2.80f, 0f, -1.5708f),
-                chassisColor: new Color(0.22f, 0.45f, 0.62f),
+                spawnRos: ruleConfig.GetSpawnRos(TagTeam.Tag2, FieldSide.Right),
+                chassisColor: Tag2Chassis,
                 isSelf: false,
                 enableAi: true,
                 attachSensors: false,
                 demoAllSummit: isMaxScoreDemo);
 
-            // 9. Demo Director (only in Max-Score Demo Scene) & Broadcast uGUI HUD
+            // 8. Demo Director (only in Max-Score Demo Scene) & Broadcast uGUI HUD
             if (isMaxScoreDemo)
             {
                 GameObject demoObj = new GameObject("DemoDirector");
@@ -343,48 +273,78 @@ namespace RobotSim.Editor
             Debug.Log($"[Kourobo2027SimSetupEditor] Scene built and saved to {targetScenePath}");
         }
 
-        private static void BuildZoneOverlays(Transform fieldRoot, MapData mapData)
+        /// <summary>
+        /// Instantiates the field FBX under <paramref name="fieldRoot"/> aligned to the ROS map frame,
+        /// hides its static bucket/ball copies, gives every field mesh a static MeshCollider and adds the solid floor.
+        /// </summary>
+        public static GameObject InstantiateFieldModel(Transform fieldRoot)
         {
-            if (mapData == null || mapData.zones == null) return;
-            GameObject zonesRoot = new GameObject("Zones");
-            zonesRoot.transform.SetParent(fieldRoot, false);
+            var fieldAsset = AssetDatabase.LoadAssetAtPath<GameObject>(FieldModelPath);
+            if (fieldAsset == null)
+                throw new InvalidOperationException($"Missing field asset at {FieldModelPath}");
+            if (AssetImporter.GetAtPath(FieldModelPath) is ModelImporter importer && !importer.isReadable)
+                throw new InvalidOperationException($"{FieldModelPath} must be imported with Read/Write enabled for the MID-360 scene.");
 
-            if (mapData.zones.trailhead_zones != null)
-            {
-                foreach (var z in mapData.zones.trailhead_zones)
-                    CreateZoneOverlay(zonesRoot.transform, z.id, z.bounds_ros, new Color(0.45f, 0.72f, 0.68f), 0.001f);
-            }
-            if (mapData.zones.object_storage_zones != null)
-            {
-                foreach (var z in mapData.zones.object_storage_zones)
-                {
-                    Color col = z.side == "left" ? new Color(0.45f, 0.25f, 0.28f) : new Color(0.25f, 0.30f, 0.50f);
-                    CreateZoneOverlay(zonesRoot.transform, z.id, z.bounds_ros, col, 0.001f);
-                }
-            }
-            if (mapData.zones.no_entry_zones != null)
-            {
-                foreach (var z in mapData.zones.no_entry_zones)
-                    CreateZoneOverlay(zonesRoot.transform, z.id, z.bounds_ros, new Color(0.95f, 0.85f, 0.15f), 0.002f);
-            }
-            if (mapData.zones.exchange_zones != null)
-            {
-                foreach (var z in mapData.zones.exchange_zones)
-                    CreateZoneOverlay(zonesRoot.transform, z.id, z.bounds_ros, new Color(0.22f, 0.82f, 0.35f), 0.002f);
-            }
-            if (mapData.zones.start_zones != null)
-            {
-                foreach (var z in mapData.zones.start_zones)
-                {
-                    Color col = z.side == "left" ? new Color(0.85f, 0.22f, 0.22f) : new Color(0.18f, 0.38f, 0.88f);
-                    CreateZoneOverlay(zonesRoot.transform, z.id, z.bounds_ros, col, 0.002f);
-                }
-            }
+            GameObject fieldInstance = (GameObject)PrefabUtility.InstantiatePrefab(fieldAsset, fieldRoot.gameObject.scene);
+            fieldInstance.name = "FieldStaticMesh";
+            fieldInstance.transform.SetParent(fieldRoot, false);
+            fieldInstance.transform.SetAsFirstSibling();
+            fieldInstance.transform.localPosition = Vector3.zero;
+            fieldInstance.transform.localRotation = FieldModelRotation;
+            fieldInstance.transform.localScale = Vector3.one;
 
-            // Center tagmate boundary tape visual (x = 0)
-            CreateZoneOverlay(zonesRoot.transform, "tagmate_boundary_line",
-                new BoundsRos { min_x = -0.02f, max_x = 0.02f, min_y = -3.30f, max_y = 3.30f },
-                new Color(0.92f, 0.92f, 0.92f), 0.0015f);
+            Transform staticProps = fieldInstance.transform.Find(FieldModelStaticPropsGroup);
+            if (staticProps == null)
+                throw new InvalidOperationException($"{FieldModelPath} has no '{FieldModelStaticPropsGroup}' group");
+            staticProps.gameObject.SetActive(false);
+            Transform floorGroup = fieldInstance.transform.Find(FieldModelFloorGroup);
+            if (floorGroup == null)
+                throw new InvalidOperationException($"{FieldModelPath} has no '{FieldModelFloorGroup}' group");
+
+            foreach (var mf in fieldInstance.GetComponentsInChildren<MeshFilter>(false))
+            {
+                if (mf.sharedMesh == null) continue;
+                var mc = mf.gameObject.AddComponent<MeshCollider>();
+                mc.sharedMesh = mf.sharedMesh;
+                mc.convex = false;
+            }
+            ConfigureFloorContacts(fieldRoot, floorGroup);
+            return fieldInstance;
+        }
+
+        private const string SolidFloorName = "FloorSolidCollider";
+        private const float SolidFloorThicknessM = 0.20f;
+
+        /// <summary>
+        /// The FBX floor markings are 1-4 mm thick closed meshes. A prop pressed below their top face gets contacts
+        /// from their downward bottom face too and creeps through the floor. The markings' colliders therefore take
+        /// part in no contacts (raycasts still hit them, so LiDAR returns are unchanged), and an invisible 0.2 m box
+        /// under the whole fence interior, its top on the floor surface (y = 0), carries robots and props.
+        /// </summary>
+        public static GameObject ConfigureFloorContacts(Transform fieldRoot, Transform floorGroup)
+        {
+            foreach (var mc in floorGroup.GetComponentsInChildren<MeshCollider>(true))
+                mc.excludeLayers = ~0;
+            return AddSolidFloorCollider(fieldRoot);
+        }
+
+        private static GameObject AddSolidFloorCollider(Transform fieldRoot)
+        {
+            Transform existing = fieldRoot.Find(SolidFloorName);
+            GameObject floor = existing != null ? existing.gameObject : new GameObject(SolidFloorName);
+            floor.transform.SetParent(fieldRoot, false);
+            RosBounds2D fence = Kourobo2027RuleConfig.LoadDefault().FenceInnerBounds;
+            floor.transform.localPosition = ROSCoordinateConverter.ROSToUnityPosition(
+                fence.Center.x, fence.Center.y, -0.5f * SolidFloorThicknessM);
+            floor.transform.localRotation = Quaternion.identity;
+            floor.transform.localScale = Vector3.one;
+            BoxCollider box = floor.GetComponent<BoxCollider>();
+            if (box == null) box = floor.AddComponent<BoxCollider>();
+            box.center = Vector3.zero;
+            // Unity x = -ROS y, Unity z = ROS x
+            box.size = new Vector3(fence.max_y - fence.min_y, SolidFloorThicknessM, fence.max_x - fence.min_x);
+            floor.isStatic = true;
+            return floor;
         }
 
         private static void BuildProps(Transform fieldRoot, MapData mapData, GameObject bucketAsset, GameObject ballAsset)
@@ -409,7 +369,8 @@ namespace RobotSim.Editor
                     bObj.transform.SetParent(propsRoot.transform, false);
                     Vector3 spawnPos = new Vector3(b.unity[0], b.unity[1] + 0.002f, b.unity[2]);
                     bObj.transform.position = spawnPos;
-                    AssignMaterialRecursive(bObj, b.side == "left" ? bucketMatRed : bucketMatBlue);
+                    bool redBucket = IsRedTeam(b.tag, b.side);
+                    AssignMaterialRecursive(bObj, redBucket ? bucketMatRed : bucketMatBlue);
 
                     // Team identification tape ring (Rule V: team color tape for RGB recognition)
                     GameObject tape = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -418,7 +379,7 @@ namespace RobotSim.Editor
                     tape.transform.localPosition = new Vector3(0f, 0.036f, 0f);
                     tape.transform.localScale = new Vector3(0.246f, 0.016f, 0.246f);
                     UnityEngine.Object.DestroyImmediate(tape.GetComponent<CapsuleCollider>());
-                    tape.GetComponent<Renderer>().sharedMaterial = b.side == "left" ? tapeRed : tapeBlue;
+                    tape.GetComponent<Renderer>().sharedMaterial = redBucket ? tapeRed : tapeBlue;
 
                     // Subtle metallic handle lugs on rim sides for realistic PO-24A silhouette
                     for (int s = -1; s <= 1; s += 2)
@@ -468,7 +429,7 @@ namespace RobotSim.Editor
                     blObj.transform.SetParent(propsRoot.transform, false);
                     Vector3 spawnPos = new Vector3(bl.unity[0], bl.unity[1] + 0.002f, bl.unity[2]);
                     blObj.transform.position = spawnPos;
-                    AssignMaterialRecursive(blObj, bl.side == "left" ? ballMatRed : ballMatBlue);
+                    AssignMaterialRecursive(blObj, IsRedTeam(bl.tag, bl.side) ? ballMatRed : ballMatBlue);
 
                     var sc = blObj.AddComponent<SphereCollider>();
                     sc.radius = 0.10f;
@@ -487,6 +448,13 @@ namespace RobotSim.Editor
                         spawnPos, Quaternion.identity);
                 }
             }
+        }
+
+        private static bool IsRedTeam(string tag, string side)
+        {
+            return Kourobo2027RuleConfig.GetTeamColor(
+                tag == "tag1" ? TagTeam.Tag1 : TagTeam.Tag2,
+                side == "left" ? FieldSide.Left : FieldSide.Right) == TeamColor.Red;
         }
 
         private static void BuildHollowBucketColliders(GameObject bucketObj)

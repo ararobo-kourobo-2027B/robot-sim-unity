@@ -32,9 +32,11 @@ namespace RobotSim.UI
         private static readonly Color ColPanelCard = new Color(0.082f, 0.122f, 0.208f, 0.90f);
         private static readonly Color ColPanelCardActive = new Color(0.118f, 0.235f, 0.392f, 0.96f);
         private static readonly Color ColRedTag = new Color(0.925f, 0.267f, 0.267f, 1f);
-        private static readonly Color ColRedSoft = new Color(0.925f, 0.267f, 0.267f, 0.24f);
-        private static readonly Color ColBlueTag = new Color(0.231f, 0.510f, 0.965f, 1f);
-        private static readonly Color ColBlueSoft = new Color(0.231f, 0.510f, 0.965f, 0.24f);
+        // Tag colors (same as the robots' chassis), kept clear of the red/blue team colors of the props.
+        private static readonly Color ColTag1 = new Color(0.20f, 0.74f, 0.38f, 1f);
+        private static readonly Color ColTag1Soft = new Color(0.20f, 0.74f, 0.38f, 0.24f);
+        private static readonly Color ColTag2 = new Color(0.96f, 0.78f, 0.16f, 1f);
+        private static readonly Color ColTag2Soft = new Color(0.96f, 0.78f, 0.16f, 0.24f);
         private static readonly Color ColCyan = new Color(0.220f, 0.741f, 0.973f, 1f);
         private static readonly Color ColGold = new Color(0.980f, 0.749f, 0.141f, 1f);
         private static readonly Color ColGreen = new Color(0.133f, 0.773f, 0.369f, 1f);
@@ -261,14 +263,14 @@ namespace RobotSim.UI
             CreateRectImage(barRt, "TopAccent", ColCyan, new Vector2(0f, 1f), new Vector2(1f, 1f),
                 new Vector2(0f, -1.5f), new Vector2(-16f, 3f));
 
-            // --- TAG 1 (LEFT, RED) ---
-            GameObject t1Panel = CreatePanel(barRt, "Tag1Wing", ColRedSoft, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+            // --- TAG 1 (LEFT, GREEN) ---
+            GameObject t1Panel = CreatePanel(barRt, "Tag1Wing", ColTag1Soft, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
                 new Vector2(218f, -1f), new Vector2(414f, 88f));
             RectTransform t1Rt = t1Panel.GetComponent<RectTransform>();
-            CreateRectImage(t1Rt, "RedStripe", ColRedTag, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+            CreateRectImage(t1Rt, "Tag1Stripe", ColTag1, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
                 new Vector2(5f, 0f), new Vector2(8f, 76f));
 
-            CreateLabel(t1Rt, "Tag1Title", "TAG 1  自タッグ", 17, FontStyle.Bold, ColRedTag, TextAnchor.UpperLeft,
+            CreateLabel(t1Rt, "Tag1Title", "TAG 1  自タッグ", 17, FontStyle.Bold, ColTag1, TextAnchor.UpperLeft,
                 new Vector2(20f, -8f), new Vector2(200f, 26f), new Vector2(0f, 1f));
             _txtTag1Score = CreateLabel(t1Rt, "Tag1Score", "0 pt", 40, FontStyle.Bold, ColTextMain, TextAnchor.MiddleRight,
                 new Vector2(-16f, 12f), new Vector2(195f, 52f), new Vector2(1f, 0.5f));
@@ -308,14 +310,14 @@ namespace RobotSim.UI
             _txtPhaseBadge = CreateLabel(cRt, "PhaseBadge", isDemoMode ? "最高得点デモ  600pt" : "SIM MODE  ROS 2", 12, FontStyle.Bold, ColCyan, TextAnchor.LowerCenter,
                 new Vector2(0f, 1f), new Vector2(260f, 18f), new Vector2(0.5f, 0f));
 
-            // --- TAG 2 (RIGHT, BLUE) ---
-            GameObject t2Panel = CreatePanel(barRt, "Tag2Wing", ColBlueSoft, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
+            // --- TAG 2 (RIGHT, YELLOW) ---
+            GameObject t2Panel = CreatePanel(barRt, "Tag2Wing", ColTag2Soft, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
                 new Vector2(-218f, -1f), new Vector2(414f, 88f));
             RectTransform t2Rt = t2Panel.GetComponent<RectTransform>();
-            CreateRectImage(t2Rt, "BlueStripe", ColBlueTag, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
+            CreateRectImage(t2Rt, "Tag2Stripe", ColTag2, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
                 new Vector2(-5f, 0f), new Vector2(8f, 76f));
 
-            CreateLabel(t2Rt, "Tag2Title", "TAG 2  敵タッグ", 17, FontStyle.Bold, ColBlueTag, TextAnchor.UpperRight,
+            CreateLabel(t2Rt, "Tag2Title", "TAG 2  敵タッグ", 17, FontStyle.Bold, ColTag2, TextAnchor.UpperRight,
                 new Vector2(-20f, -8f), new Vector2(200f, 26f), new Vector2(1f, 1f));
             _txtTag2Score = CreateLabel(t2Rt, "Tag2Score", "0 pt", 40, FontStyle.Bold, ColTextMain, TextAnchor.MiddleLeft,
                 new Vector2(16f, 12f), new Vector2(195f, 52f), new Vector2(0f, 0.5f));
@@ -569,7 +571,8 @@ namespace RobotSim.UI
                 new Vector2(0f, yPos), new Vector2(width, 29f));
             RectTransform rt = row.GetComponent<RectTransform>();
 
-            Color dotColor = id != null && id.tagTeam == TagTeam.Tag1 ? ColRedTag : ColBlueTag;
+            // Tag color, so tagmates read as one group
+            Color dotColor = id != null && id.tagTeam == TagTeam.Tag2 ? ColTag2 : ColTag1;
             CreatePanel(rt, "Dot", dotColor, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
                 new Vector2(12f, 0f), new Vector2(8f, 16f));
 

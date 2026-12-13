@@ -1,6 +1,7 @@
 {
   "meta": {
     "competition": "Kourobo 2027 - Mt. Fuji Climbing (富士登山)",
+    "source": "競技フィールド図面 ver1 (2026-11-16), ルールブック ver1 (2026-11-18); props from field.stl",
     "ros_frame": "map (REP-103: X-right/east, Y-tag1_to_tag2, Z-up, units: m)",
     "unity_conversion": "unity = (-ros_y, ros_z, ros_x)",
     "stl_origin_offset_mm": [
@@ -29,17 +30,25 @@
     }
   },
   "mountain": {
+    "description": "Mt. Fuji: summit, huts and trailheads. It and its airspace are shared by both tags (II-1); objects count only on the own team's side (II-6).",
+    "shared_bounds_ros": {
+      "min_x": -2.86,
+      "max_x": 2.86,
+      "min_y": -0.425,
+      "max_y": 0.425
+    },
     "summit": {
       "bounds_ros": {
-        "min_x": -0.708,
-        "max_x": 0.708,
-        "min_y": -0.465,
-        "max_y": 0.465
+        "min_x": -0.648,
+        "max_x": 0.648,
+        "min_y": -0.425,
+        "max_y": 0.425
       },
       "height_m": 1.52,
       "multiplier": 4
     },
     "hut": {
+      "description": "Two 1000 mm wide wooden boxes at |x| 0.648..1.648; bounds include the summit footprint.",
       "bounds_ros": {
         "min_x": -1.648,
         "max_x": 1.648,
@@ -50,6 +59,7 @@
       "multiplier": 2
     },
     "trailhead": {
+      "description": "Floor from the hut to the storage tape, |x| 1.648..2.860 (see trailhead_zones).",
       "height_m": 0.0,
       "multiplier": 1
     }
@@ -58,22 +68,24 @@
     "no_entry_zones": [
       {
         "id": "no_entry_tag1",
-        "description": "Front of summit (Tag 1 side, estimated from STL 91mm base / rulebook)",
+        "tag": "tag1",
+        "description": "No-entry zone 1116x410 in front of the summit, inside the timber frame. Touching its floor is a forced retry; its airspace is allowed (II-7).",
         "bounds_ros": {
-          "min_x": -0.648,
-          "max_x": 0.648,
-          "min_y": -0.925,
-          "max_y": -0.465
+          "min_x": -0.558,
+          "max_x": 0.558,
+          "min_y": -0.835,
+          "max_y": -0.425
         }
       },
       {
         "id": "no_entry_tag2",
-        "description": "Front of summit (Tag 2 side, estimated from STL 91mm base / rulebook)",
+        "tag": "tag2",
+        "description": "No-entry zone 1116x410 in front of the summit, inside the timber frame. Touching its floor is a forced retry; its airspace is allowed (II-7).",
         "bounds_ros": {
-          "min_x": -0.648,
-          "max_x": 0.648,
-          "min_y": 0.465,
-          "max_y": 0.925
+          "min_x": -0.558,
+          "max_x": 0.558,
+          "min_y": 0.425,
+          "max_y": 0.835
         }
       }
     ],
@@ -81,22 +93,22 @@
       {
         "id": "exchange_tag1",
         "tag": "tag1",
-        "description": "Object exchange zone (Tag 1 center-bottom boundary between tagmates, estimated)",
+        "description": "Object exchange zone 900x1200 on the tagmate boundary at the fence (II-4).",
         "bounds_ros": {
           "min_x": -0.45,
           "max_x": 0.45,
           "min_y": -3.3,
-          "max_y": -2.5
+          "max_y": -2.1
         }
       },
       {
         "id": "exchange_tag2",
         "tag": "tag2",
-        "description": "Object exchange zone (Tag 2 center-top boundary between tagmates, estimated)",
+        "description": "Object exchange zone 900x1200 on the tagmate boundary at the fence (II-4).",
         "bounds_ros": {
           "min_x": -0.45,
           "max_x": 0.45,
-          "min_y": 2.5,
+          "min_y": 2.1,
           "max_y": 3.3
         }
       }
@@ -106,11 +118,11 @@
         "id": "trailhead_tag1_left",
         "tag": "tag1",
         "side": "left",
-        "description": "Mt. Fuji trailhead zone around mountain base (Tag 1 left, estimated)",
+        "description": "Own team's side of the trailhead floor (x1).",
         "bounds_ros": {
-          "min_x": -1.95,
-          "max_x": 0.0,
-          "min_y": -1.35,
+          "min_x": -2.86,
+          "max_x": -1.648,
+          "min_y": -0.425,
           "max_y": 0.0
         }
       },
@@ -118,11 +130,11 @@
         "id": "trailhead_tag1_right",
         "tag": "tag1",
         "side": "right",
-        "description": "Mt. Fuji trailhead zone around mountain base (Tag 1 right, estimated)",
+        "description": "Own team's side of the trailhead floor (x1).",
         "bounds_ros": {
-          "min_x": 0.0,
-          "max_x": 1.95,
-          "min_y": -1.35,
+          "min_x": 1.648,
+          "max_x": 2.86,
+          "min_y": -0.425,
           "max_y": 0.0
         }
       },
@@ -130,24 +142,24 @@
         "id": "trailhead_tag2_left",
         "tag": "tag2",
         "side": "left",
-        "description": "Mt. Fuji trailhead zone around mountain base (Tag 2 left, estimated)",
+        "description": "Own team's side of the trailhead floor (x1).",
         "bounds_ros": {
-          "min_x": -1.95,
-          "max_x": 0.0,
+          "min_x": -2.86,
+          "max_x": -1.648,
           "min_y": 0.0,
-          "max_y": 1.35
+          "max_y": 0.425
         }
       },
       {
         "id": "trailhead_tag2_right",
         "tag": "tag2",
         "side": "right",
-        "description": "Mt. Fuji trailhead zone around mountain base (Tag 2 right, estimated)",
+        "description": "Own team's side of the trailhead floor (x1).",
         "bounds_ros": {
-          "min_x": 0.0,
-          "max_x": 1.95,
+          "min_x": 1.648,
+          "max_x": 2.86,
           "min_y": 0.0,
-          "max_y": 1.35
+          "max_y": 0.425
         }
       }
     ],
@@ -156,44 +168,48 @@
         "id": "storage_tag1_left",
         "tag": "tag1",
         "side": "left",
+        "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it (II-5).",
         "bounds_ros": {
           "min_x": -3.25,
-          "max_x": -2.65,
-          "min_y": -2.25,
-          "max_y": -0.05
+          "max_x": -2.9,
+          "min_y": -2.4,
+          "max_y": 0.0
         }
       },
       {
         "id": "storage_tag1_right",
         "tag": "tag1",
         "side": "right",
+        "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it (II-5).",
         "bounds_ros": {
-          "min_x": 2.65,
+          "min_x": 2.9,
           "max_x": 3.25,
-          "min_y": -2.25,
-          "max_y": -0.05
+          "min_y": -2.4,
+          "max_y": 0.0
         }
       },
       {
         "id": "storage_tag2_left",
         "tag": "tag2",
         "side": "left",
+        "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it (II-5).",
         "bounds_ros": {
           "min_x": -3.25,
-          "max_x": -2.65,
-          "min_y": 0.05,
-          "max_y": 2.25
+          "max_x": -2.9,
+          "min_y": 0.0,
+          "max_y": 2.4
         }
       },
       {
         "id": "storage_tag2_right",
         "tag": "tag2",
         "side": "right",
+        "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it (II-5).",
         "bounds_ros": {
-          "min_x": 2.65,
+          "min_x": 2.9,
           "max_x": 3.25,
-          "min_y": 0.05,
-          "max_y": 2.25
+          "min_y": 0.0,
+          "max_y": 2.4
         }
       }
     ],
@@ -248,15 +264,16 @@
         "id": "start_tag1_left",
         "tag": "tag1",
         "side": "left",
+        "description": "Start zone 900x900; the robot (700 mm max at start) starts fully inside it.",
         "bounds_ros": {
           "min_x": -3.25,
-          "max_x": -2.25,
+          "max_x": -2.35,
           "min_y": -3.3,
-          "max_y": -2.3
+          "max_y": -2.4
         },
         "spawn_ros": [
-          -2.75,
           -2.8,
+          -2.85,
           0.0,
           1.5708
         ]
@@ -265,15 +282,16 @@
         "id": "start_tag1_right",
         "tag": "tag1",
         "side": "right",
+        "description": "Start zone 900x900; the robot (700 mm max at start) starts fully inside it.",
         "bounds_ros": {
-          "min_x": 2.25,
+          "min_x": 2.35,
           "max_x": 3.25,
           "min_y": -3.3,
-          "max_y": -2.3
+          "max_y": -2.4
         },
         "spawn_ros": [
-          2.75,
-          -2.8,
+          2.8,
+          -2.85,
           0.0,
           1.5708
         ]
@@ -282,15 +300,16 @@
         "id": "start_tag2_left",
         "tag": "tag2",
         "side": "left",
+        "description": "Start zone 900x900; the robot (700 mm max at start) starts fully inside it.",
         "bounds_ros": {
           "min_x": -3.25,
-          "max_x": -2.25,
-          "min_y": 2.3,
+          "max_x": -2.35,
+          "min_y": 2.4,
           "max_y": 3.3
         },
         "spawn_ros": [
-          -2.75,
-          2.8,
+          -2.8,
+          2.85,
           0.0,
           -1.5708
         ]
@@ -299,21 +318,124 @@
         "id": "start_tag2_right",
         "tag": "tag2",
         "side": "right",
+        "description": "Start zone 900x900; the robot (700 mm max at start) starts fully inside it.",
         "bounds_ros": {
-          "min_x": 2.25,
+          "min_x": 2.35,
           "max_x": 3.25,
-          "min_y": 2.3,
+          "min_y": 2.4,
           "max_y": 3.3
         },
         "spawn_ros": [
-          2.75,
           2.8,
+          2.85,
           0.0,
           -1.5708
         ]
       }
     ]
   },
+  "obstacles": [
+    {
+      "id": "no_entry_frame_tag1",
+      "tag": "tag1",
+      "description": "90 mm timber frame (H90) around the no-entry zone, open toward the summit.",
+      "bounds_ros": {
+        "min_x": -0.648,
+        "max_x": 0.648,
+        "min_y": -0.925,
+        "max_y": -0.425
+      },
+      "height_m": 0.09
+    },
+    {
+      "id": "center_divider_tag1",
+      "tag": "tag1",
+      "description": "90 mm timber (H90) on the tagmate boundary between the frame and the exchange zone.",
+      "bounds_ros": {
+        "min_x": -0.045,
+        "max_x": 0.045,
+        "min_y": -2.1,
+        "max_y": -0.925
+      },
+      "height_m": 0.09
+    },
+    {
+      "id": "storage_tape_tag1_left",
+      "tag": "tag1",
+      "side": "left",
+      "description": "40 mm tape, 3 mm thick, raised between the storage and the field.",
+      "bounds_ros": {
+        "min_x": -2.9,
+        "max_x": -2.86,
+        "min_y": -2.4,
+        "max_y": 0.0
+      },
+      "height_m": 0.003
+    },
+    {
+      "id": "storage_tape_tag1_right",
+      "tag": "tag1",
+      "side": "right",
+      "description": "40 mm tape, 3 mm thick, raised between the storage and the field.",
+      "bounds_ros": {
+        "min_x": 2.86,
+        "max_x": 2.9,
+        "min_y": -2.4,
+        "max_y": 0.0
+      },
+      "height_m": 0.003
+    },
+    {
+      "id": "no_entry_frame_tag2",
+      "tag": "tag2",
+      "description": "90 mm timber frame (H90) around the no-entry zone, open toward the summit.",
+      "bounds_ros": {
+        "min_x": -0.648,
+        "max_x": 0.648,
+        "min_y": 0.425,
+        "max_y": 0.925
+      },
+      "height_m": 0.09
+    },
+    {
+      "id": "center_divider_tag2",
+      "tag": "tag2",
+      "description": "90 mm timber (H90) on the tagmate boundary between the frame and the exchange zone.",
+      "bounds_ros": {
+        "min_x": -0.045,
+        "max_x": 0.045,
+        "min_y": 0.925,
+        "max_y": 2.1
+      },
+      "height_m": 0.09
+    },
+    {
+      "id": "storage_tape_tag2_left",
+      "tag": "tag2",
+      "side": "left",
+      "description": "40 mm tape, 3 mm thick, raised between the storage and the field.",
+      "bounds_ros": {
+        "min_x": -2.9,
+        "max_x": -2.86,
+        "min_y": 0.0,
+        "max_y": 2.4
+      },
+      "height_m": 0.003
+    },
+    {
+      "id": "storage_tape_tag2_right",
+      "tag": "tag2",
+      "side": "right",
+      "description": "40 mm tape, 3 mm thick, raised between the storage and the field.",
+      "bounds_ros": {
+        "min_x": 2.86,
+        "max_x": 2.9,
+        "min_y": 0.0,
+        "max_y": 2.4
+      },
+      "height_m": 0.003
+    }
+  ],
   "props": {
     "buckets": [
       {

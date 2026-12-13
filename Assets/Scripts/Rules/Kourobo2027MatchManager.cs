@@ -29,6 +29,15 @@ namespace RobotSim.Rules
     /// </summary>
     public class Kourobo2027MatchManager : MonoBehaviour
     {
+        // A collider whose bottom is below this height touches the floor (III-6-1 d).
+        private const float GroundContactHeightM = 0.06f;
+        private const float OutOfFieldToleranceM = 0.06f;
+        // Slack for the line tape on the boundary between the tags (y = 0) and between tagmates (x = 0).
+        private const float TagBoundaryToleranceM = 0.05f;
+        private const float TagmateBoundaryToleranceM = 0.04f;
+        // Zones include their own tape (II-10), so their edges only need numerical slack.
+        private const float ZoneEdgeToleranceM = 0.01f;
+
         [Header("Match Rules")]
         [SerializeField] private bool skipSettingPhase = true;
         [SerializeField] private ScoringCapMode scoringCapMode = ScoringCapMode.UnlimitedPerTier_Max600;
@@ -301,7 +310,7 @@ namespace RobotSim.Rules
         }
 
         /// <summary>
-        /// Checks 3D robot bounds against rulebook foul conditions (III-6-1).
+        /// Checks each robot collider against the rulebook foul conditions (III-6-1).
         /// Returns true if a forced retry is required.
         /// </summary>
         public bool CheckRobotFoul(KouroboRobotIdentity robot, out string reason)
@@ -310,9 +319,10 @@ namespace RobotSim.Rules
             EnsureConfig();
             if (robot == null || Config == null) return false;
 
+            RosBounds2D mountain = Config.MountainSharedBounds;
+            RosBounds2D exchange = Config.GetExchangeZone(robot.tagTeam);
+            RosBounds2D fence = Config.FenceInnerBounds;
             Collider[] colliders = robot.GetComponentsInChildren<Collider>();
-            bool hasCollider = false;
-            Bounds combined = default;
 
             for (int i = 0; i < colliders.Length; i++)
             {
@@ -321,71 +331,65 @@ namespace RobotSim.Rules
                 // Ignore props temporarily attached to the robot
                 if (col.GetComponentInParent<KouroboPropState>() != null) continue;
 
-                if (!hasCollider)
+                ToRosMinMax(col.bounds, out float minX, out float maxX, out float minY, out float maxY);
+
+                // II-7 / III-6-1 d: touching the floor of a no-entry zone (its airspace and the timber frame are not the zone)
+                if (col.bounds.min.y < GroundContactHeightM &&
+                    (Config.NoEntryTag1.Overlaps(minX, maxX, minY, maxY) || Config.NoEntryTag2.Overlaps(minX, maxX, minY, maxY)))
                 {
-                    combined = col.bounds;
-                    hasCollider = true;
-                }
-                else
-                {
-                    combined.Encapsulate(col.bounds);
+                    reason = "No-entry zone ground contact (III-6-1d)";
+                    return true;
                 }
 
-                // Rule II-7 / III-6-1d: No-entry zone is forbidden ONLY when touching ground (airspace is allowed!)
-                if (col.bounds.min.y < 0.06f)
+                // III-6-1 b: outside the field including its airspace
+                if (minX < fence.min_x - OutOfFieldToleranceM || maxX > fence.max_x + OutOfFieldToleranceM ||
+                    minY < fence.min_y - OutOfFieldToleranceM || maxY > fence.max_y + OutOfFieldToleranceM)
                 {
-                    ToRosMinMax(col.bounds, out float cMinX, out float cMaxX, out float cMinY, out float cMaxY);
-                    if (Config.NoEntryTag1.Overlaps(cMinX, cMaxX, cMinY, cMaxY) ||
-                        Config.NoEntryTag2.Overlaps(cMinX, cMaxX, cMinY, cMaxY))
+                    reason = "Out of field bounds (III-6-1b)";
+                    return true;
+                }
+
+                // III-6-1 c / II-1: Mt. Fuji (summit, huts, trailheads) and its airspace are shared by both tags.
+                // The part of the robot on the enemy side of y = 0 must stay over Mt. Fuji.
+                bool crossesTagBoundary = robot.tagTeam == TagTeam.Tag1
+                    ? maxY > TagBoundaryToleranceM
+                    : minY < -TagBoundaryToleranceM;
+                if (crossesTagBoundary)
+                {
+                    bool beyondMountain = robot.tagTeam == TagTeam.Tag1
+                        ? maxY > mountain.max_y + ZoneEdgeToleranceM
+                        : minY < mountain.min_y - ZoneEdgeToleranceM;
+                    if (beyondMountain || minX < mountain.min_x - ZoneEdgeToleranceM || maxX > mountain.max_x + ZoneEdgeToleranceM)
                     {
-                        reason = "No-entry zone ground contact (III-6-1d)";
+                        reason = robot.tagTeam == TagTeam.Tag1
+                            ? "Entered enemy Tag2 territory (III-6-1c)"
+                            : "Entered enemy Tag1 territory (III-6-1c)";
                         return true;
                     }
                 }
-            }
 
-            if (!hasCollider) return false;
-
-            ToRosMinMax(combined, out float rMinX, out float rMaxX, out float rMinY, out float rMaxY);
-
-            // Rule III-6-1b: Outside field including airspace
-            if (rMinX < Config.FenceInnerBounds.min_x - 0.06f ||
-                rMaxX > Config.FenceInnerBounds.max_x + 0.06f ||
-                rMinY < Config.FenceInnerBounds.min_y - 0.06f ||
-                rMaxY > Config.FenceInnerBounds.max_y + 0.06f)
-            {
-                reason = "Out of field bounds (III-6-1b)";
-                return true;
-            }
-
-            // Rule III-6-1c: Entering enemy tag territory including airspace (shared mountain airspace permitted up to y=±0.48)
-            bool overlapsMountain = Config.HutBounds.Overlaps(rMinX, rMaxX, rMinY, rMaxY) ||
-                                    Config.SummitBounds.Overlaps(rMinX, rMaxX, rMinY, rMaxY);
-            if (robot.tagTeam == TagTeam.Tag1 && (rMaxY > 0.50f || (rMaxY > 0.05f && !overlapsMountain)))
-            {
-                reason = "Entered enemy Tag2 territory (III-6-1c)";
-                return true;
-            }
-            if (robot.tagTeam == TagTeam.Tag2 && (rMinY < -0.50f || (rMinY < -0.05f && !overlapsMountain)))
-            {
-                reason = "Entered enemy Tag1 territory (III-6-1c)";
-                return true;
-            }
-
-            // Rule III-6-1h: Entering tagmate area including airspace (except own exchange zone)
-            RosBounds2D exchange = Config.GetExchangeZone(robot.tagTeam);
-            bool inExchange = exchange.Overlaps(rMinX, rMaxX, rMinY, rMaxY);
-            if (!inExchange)
-            {
-                if (robot.fieldSide == FieldSide.Left && rMaxX > 0.04f)
+                // III-6-1 h / IV-2-2: the part of the robot on the tagmate's side of x = 0 must be inside the
+                // exchange zone or over Mt. Fuji.
+                bool crossesTagmateBoundary = robot.fieldSide == FieldSide.Left
+                    ? maxX > TagmateBoundaryToleranceM
+                    : minX < -TagmateBoundaryToleranceM;
+                if (crossesTagmateBoundary)
                 {
-                    reason = "Crossed tagmate boundary to Right (III-6-1h)";
-                    return true;
-                }
-                if (robot.fieldSide == FieldSide.Right && rMinX < -0.04f)
-                {
-                    reason = "Crossed tagmate boundary to Left (III-6-1h)";
-                    return true;
+                    bool insideExchange = minY >= exchange.min_y - ZoneEdgeToleranceM && maxY <= exchange.max_y + ZoneEdgeToleranceM &&
+                        (robot.fieldSide == FieldSide.Left
+                            ? maxX <= exchange.max_x + ZoneEdgeToleranceM
+                            : minX >= exchange.min_x - ZoneEdgeToleranceM);
+                    bool overMountain = minY >= mountain.min_y - ZoneEdgeToleranceM && maxY <= mountain.max_y + ZoneEdgeToleranceM &&
+                        (robot.fieldSide == FieldSide.Left
+                            ? maxX <= mountain.max_x + ZoneEdgeToleranceM
+                            : minX >= mountain.min_x - ZoneEdgeToleranceM);
+                    if (!insideExchange && !overMountain)
+                    {
+                        reason = robot.fieldSide == FieldSide.Left
+                            ? "Crossed tagmate boundary to Right (III-6-1h)"
+                            : "Crossed tagmate boundary to Left (III-6-1h)";
+                        return true;
+                    }
                 }
             }
 
@@ -412,35 +416,116 @@ namespace RobotSim.Rules
         {
             _retryCooldownUntil[robot] = Time.time + 1.2f;
 
-            // Rule III-5-2: return held props to storage or exchange zone
+            // III-5-2: held props go back to the own storage, or all of them to the exchange zone as they are
+            // when an exchanged (tagmate-colored) prop is mixed in.
             var mech = robot.GetComponent<RobotMechanismController>();
             if (mech != null)
             {
                 List<KouroboPropState> held = mech.ReleaseAllHeldProps();
-                bool anyExchanged = false;
-                foreach (var p in held)
+                bool anyExchanged = held.Exists(p => p != null && p.originSide != robot.fieldSide);
+                if (anyExchanged)
                 {
-                    if (p != null && p.ExchangedWithTagmate) anyExchanged = true;
+                    ReturnPropsToExchangeZone(held, robot.tagTeam);
                 }
-                foreach (var p in held)
+                else
                 {
-                    if (p == null) continue;
-                    if (anyExchanged)
+                    foreach (var p in held)
                     {
-                        Vector2 exCenter = Config.GetExchangeZone(robot.tagTeam).Center;
-                        Vector3 exPos = ROSCoordinateConverter.ROSToUnityPosition(exCenter.x, exCenter.y,
-                            p.kind == PropKind.Ball ? 0.12f : 0.01f);
-                        p.ResetState(exPos, p.InitialUnityRot);
-                        p.MarkEnteredExchangeZone();
-                    }
-                    else
-                    {
-                        p.ResetState(p.InitialUnityPos, p.InitialUnityRot);
+                        if (p != null) p.ResetState(p.InitialUnityPos, p.InitialUnityRot);
                     }
                 }
             }
 
             TeleportRobotToStart(robot);
+        }
+
+        /// <summary>
+        /// Puts released props down inside the exchange zone, the bucket with the balls that were riding in it,
+        /// on free spots away from the props already there.
+        /// </summary>
+        private void ReturnPropsToExchangeZone(List<KouroboPropState> held, TagTeam tag)
+        {
+            RosBounds2D zone = Config.GetExchangeZone(tag);
+            KouroboPropState bucket = held.Find(p => p != null && p.kind == PropKind.Bucket);
+            var riding = new List<KouroboPropState>();
+            var loose = new List<KouroboPropState>();
+            foreach (var p in held)
+            {
+                if (p == null || p == bucket) continue;
+                if (bucket != null && bucket.ContainsBallCenter(p.transform.position)) riding.Add(p);
+                else loose.Add(p);
+            }
+            riding.Sort((a, b) => a.transform.position.y.CompareTo(b.transform.position.y));
+
+            var reserved = new List<Vector3>();
+            if (bucket != null)
+            {
+                Vector2 spot = FindFreeExchangeSpot(zone, tag, BucketFootprintRadiusM, held, reserved);
+                bucket.ReturnTo(ROSCoordinateConverter.ROSToUnityPosition(spot.x, spot.y, 0.002f), Quaternion.identity);
+                bucket.MarkEnteredExchangeZone();
+                for (int i = 0; i < riding.Count; i++)
+                {
+                    Vector3 slot = bucket.transform.TransformPoint(RobotMechanismController.GetBucketSlotLocalOffset(i));
+                    riding[i].ReturnTo(slot, Quaternion.identity);
+                    riding[i].MarkEnteredExchangeZone();
+                }
+            }
+            foreach (var ball in loose)
+            {
+                Vector2 spot = FindFreeExchangeSpot(zone, tag, BallFootprintRadiusM, held, reserved);
+                ball.ReturnTo(ROSCoordinateConverter.ROSToUnityPosition(spot.x, spot.y, BallFootprintRadiusM + 0.002f), Quaternion.identity);
+                ball.MarkEnteredExchangeZone();
+            }
+        }
+
+        private const float BucketFootprintRadiusM = 0.137f;
+        private const float BallFootprintRadiusM = 0.100f;
+
+        private Vector2 FindFreeExchangeSpot(RosBounds2D zone, TagTeam tag, float radius, List<KouroboPropState> ignore,
+            List<Vector3> reserved)
+        {
+            const float step = 0.05f;
+            const float gap = 0.02f;
+            float inset = radius + gap;
+            float minX = zone.min_x + inset, maxX = zone.max_x - inset;
+            float minY = zone.min_y + inset, maxY = zone.max_y - inset;
+            // Start at the fence end of the zone, away from the robots coming in, and spread out from x = 0.
+            bool fromMinY = tag == TagTeam.Tag1;
+            float halfWidth = Mathf.Max(Mathf.Abs(minX), Mathf.Abs(maxX));
+            for (float dy = 0f; dy <= maxY - minY + 1e-4f; dy += step)
+            {
+                float y = fromMinY ? minY + dy : maxY - dy;
+                for (int k = 0; ; k++)
+                {
+                    int n = (k + 1) / 2; // 0, +1, -1, +2, -2, ...
+                    if (n * step > halfWidth + 1e-4f) break;
+                    float x = (k % 2 == 1 ? n : -n) * step;
+                    if (x < minX - 1e-4f || x > maxX + 1e-4f) continue;
+                    if (IsExchangeSpotFree(x, y, radius, gap, ignore, reserved))
+                    {
+                        reserved.Add(new Vector3(x, y, radius));
+                        return new Vector2(x, y);
+                    }
+                }
+            }
+            return zone.Center;
+        }
+
+        private bool IsExchangeSpotFree(float x, float y, float radius, float gap, List<KouroboPropState> ignore,
+            List<Vector3> reserved)
+        {
+            foreach (var r in reserved)
+            {
+                if (new Vector2(x - r.x, y - r.y).magnitude < radius + r.z + gap) return false;
+            }
+            foreach (var p in _props)
+            {
+                if (p == null || ignore.Contains(p)) continue;
+                Vector3 ros = ROSCoordinateConverter.UnityToROSPosition(p.transform.position);
+                float other = p.kind == PropKind.Bucket ? BucketFootprintRadiusM : BallFootprintRadiusM;
+                if (new Vector2(x - ros.x, y - ros.y).magnitude < radius + other + gap) return false;
+            }
+            return true;
         }
 
         public void TeleportRobotToStart(KouroboRobotIdentity robot)
@@ -497,13 +582,11 @@ namespace RobotSim.Rules
 
                 if (!TryClassifyBucketPlacement(bucket, out TagTeam placedTag, out FieldSide placedSide, out MountainTier tier))
                     continue;
+                // II-6: objects count only on the own team's side of Mt. Fuji
                 if (placedTag != tag) continue;
 
-                // Rule III-6-2a: own color cannot be placed on tagmate's side unless legitimately exchanged
-                if (bucket.originSide != placedSide && !bucket.ExchangedWithTagmate) continue;
-
-                int bucketExMult = (bucket.originSide != placedSide && bucket.ExchangedWithTagmate)
-                    ? Kourobo2027RuleConfig.ExchangeMultiplier : 1;
+                // III-2 c: exchange judged by color; III-6-2 a: own color carried to the tagmate's side scores nothing
+                if (!bucket.TryGetExchangeMultiplier(placedSide, out int bucketExMult)) continue;
                 int tierMult = (int)tier;
                 int bucketPts = Kourobo2027RuleConfig.BucketBasePoints * tierMult * bucketExMult;
 
@@ -514,10 +597,7 @@ namespace RobotSim.Rules
                     if (ball.originTag != tag) continue;
                     if (ball.IsTouchingAnyRobot || ball.OutOfFieldInvalid || ball.EnteredEnemyTerritoryInvalid) continue;
                     if (!bucket.ContainsBallCenter(ball.transform.position)) continue;
-                    if (ball.originSide != placedSide && !ball.ExchangedWithTagmate) continue;
-
-                    int ballExMult = (ball.originSide != placedSide && ball.ExchangedWithTagmate)
-                        ? Kourobo2027RuleConfig.ExchangeMultiplier : 1;
+                    if (!ball.TryGetExchangeMultiplier(placedSide, out int ballExMult)) continue;
                     int bPts = Kourobo2027RuleConfig.BallBasePoints * tierMult * ballExMult;
                     validBallScores.Add((bPts, ballExMult > 1));
                 }

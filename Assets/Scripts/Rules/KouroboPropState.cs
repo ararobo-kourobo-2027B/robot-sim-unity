@@ -11,7 +11,8 @@ namespace RobotSim.Rules
     }
 
     /// <summary>
-    /// Tracks ownership, exchange-zone transfer state, field validity, and bucket containment for a prop.
+    /// Tracks a prop's color (origin team), who last held it, field validity, and bucket containment.
+    /// Exchange scoring is judged by color (rulebook III-2 c); the last holder decides III-6-2 a.
     /// </summary>
     public class KouroboPropState : MonoBehaviour
     {
@@ -25,13 +26,17 @@ namespace RobotSim.Rules
         [SerializeField] private Quaternion initialUnityRot = Quaternion.identity;
 
         public bool EnteredOwnExchangeZone { get; private set; }
-        public bool ExchangedWithTagmate { get; private set; }
         public bool OutOfFieldInvalid { get; private set; }
         public bool EnteredEnemyTerritoryInvalid { get; private set; }
         public bool IsHeldByRobot { get; private set; }
         public TagTeam LastTouchTag { get; private set; }
         public FieldSide LastTouchSide { get; private set; }
         public GameObject HolderRobot { get; private set; }
+        /// <summary>True once a robot has held (carried) this prop since the last reset.</summary>
+        public bool HasBeenHeld { get; private set; }
+        /// <summary>Team of the robot that held this prop last, i.e. the one that placed it.</summary>
+        public TagTeam LastHolderTag { get; private set; }
+        public FieldSide LastHolderSide { get; private set; }
 
         private readonly HashSet<GameObject> _touchingRobots = new HashSet<GameObject>();
         private Rigidbody _rb;
@@ -65,13 +70,29 @@ namespace RobotSim.Rules
             initialUnityPos = spawnPosUnity;
             initialUnityRot = spawnRotUnity;
             EnteredOwnExchangeZone = false;
-            ExchangedWithTagmate = false;
             OutOfFieldInvalid = false;
             EnteredEnemyTerritoryInvalid = false;
-            IsHeldByRobot = false;
-            HolderRobot = null;
             LastTouchTag = originTag;
             LastTouchSide = originSide;
+            HasBeenHeld = false;
+            LastHolderTag = originTag;
+            LastHolderSide = originSide;
+            Teleport(spawnPosUnity, spawnRotUnity);
+        }
+
+        /// <summary>
+        /// Puts the prop down at a new place, as the referees do after a retry (III-5-2), keeping its
+        /// initial storage pose, holder history and validity.
+        /// </summary>
+        public void ReturnTo(Vector3 posUnity, Quaternion rotUnity)
+        {
+            Teleport(posUnity, rotUnity);
+        }
+
+        private void Teleport(Vector3 posUnity, Quaternion rotUnity)
+        {
+            IsHeldByRobot = false;
+            HolderRobot = null;
             _touchingRobots.Clear();
 
             if (_rb != null)
@@ -79,10 +100,10 @@ namespace RobotSim.Rules
                 _rb.isKinematic = false;
                 _rb.linearVelocity = Vector3.zero;
                 _rb.angularVelocity = Vector3.zero;
-                _rb.position = spawnPosUnity;
-                _rb.rotation = spawnRotUnity;
+                _rb.position = posUnity;
+                _rb.rotation = rotUnity;
             }
-            transform.SetPositionAndRotation(spawnPosUnity, spawnRotUnity);
+            transform.SetPositionAndRotation(posUnity, rotUnity);
         }
 
         public void SetHeld(bool held, GameObject robot, TagTeam robotTag, FieldSide robotSide)
@@ -91,6 +112,9 @@ namespace RobotSim.Rules
             HolderRobot = held ? robot : null;
             if (held)
             {
+                HasBeenHeld = true;
+                LastHolderTag = robotTag;
+                LastHolderSide = robotSide;
                 RegisterRobotTouch(robotTag, robotSide);
             }
         }
@@ -99,21 +123,6 @@ namespace RobotSim.Rules
         {
             LastTouchTag = robotTag;
             LastTouchSide = robotSide;
-            if (robotTag != originTag)
-            {
-                // Enemy object touched/used by opposing tag cannot be scored by opposing tag;
-                // rulebook III-2*3 protects victims, handled in match manager if needed.
-                return;
-            }
-            if (robotSide != originSide && EnteredOwnExchangeZone)
-            {
-                ExchangedWithTagmate = true;
-            }
-            else if (robotSide == originSide && ExchangedWithTagmate && EnteredOwnExchangeZone)
-            {
-                // Rulebook III-2-c: returning back to original color cancels exchange bonus.
-                ExchangedWithTagmate = false;
-            }
         }
 
         public void MarkEnteredExchangeZone()
@@ -121,10 +130,19 @@ namespace RobotSim.Rules
             EnteredOwnExchangeZone = true;
         }
 
-        public void MarkExchangedDirect(bool exchanged)
+        /// <summary>
+        /// Exchange multiplier for this prop when it is placed on <paramref name="placedSide"/> of its own tag's mountain.
+        /// III-2 c: exchange is judged by color, so a tagmate-colored prop on this side is x5 and a prop back on its own
+        /// color's side is x1 even after a round trip. III-6-2 a: a prop that its own color's robot carried to the
+        /// tagmate's side does not score (returns false).
+        /// </summary>
+        public bool TryGetExchangeMultiplier(FieldSide placedSide, out int multiplier)
         {
-            EnteredOwnExchangeZone = exchanged;
-            ExchangedWithTagmate = exchanged;
+            multiplier = 1;
+            if (placedSide == originSide) return true;
+            if (HasBeenHeld && LastHolderTag == originTag && LastHolderSide == originSide) return false;
+            multiplier = Kourobo2027RuleConfig.ExchangeMultiplier;
+            return true;
         }
 
         public void MarkOutOfField()
@@ -192,8 +210,8 @@ namespace RobotSim.Rules
                 EnteredOwnExchangeZone = true;
             }
 
-            // Check if prop crossed completely into enemy tag territory (excluding shared mountain center)
-            bool onMountain = cfg.HutBounds.Contains(ros.x, ros.y) || cfg.SummitBounds.Contains(ros.x, ros.y);
+            // Check if prop crossed into enemy tag territory. Mt. Fuji (summit, huts, trailheads) is shared (II-1).
+            bool onMountain = cfg.MountainSharedBounds.Contains(ros.x, ros.y);
             if (!onMountain)
             {
                 if (originTag == TagTeam.Tag1 && ros.y > 0.15f) EnteredEnemyTerritoryInvalid = true;

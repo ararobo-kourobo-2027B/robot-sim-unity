@@ -25,6 +25,13 @@ namespace RobotSim.Rules
         Summit = 4
     }
 
+    /// <summary>Team color. Tag1 left and Tag2 right are red, the other two blue (point-symmetric field drawing).</summary>
+    public enum TeamColor
+    {
+        Red = 0,
+        Blue = 1
+    }
+
     public enum ScoringCapMode
     {
         UnlimitedPerTier_Max600 = 0,
@@ -56,11 +63,27 @@ namespace RobotSim.Rules
             return aMaxX >= min_x && aMinX <= max_x && aMaxY >= min_y && aMinY <= max_y;
         }
 
+        public bool IsValid => max_x > min_x && max_y > min_y;
+
+        public RosBounds2D Union(RosBounds2D other)
+        {
+            if (!other.IsValid) return this;
+            if (!IsValid) return other;
+            return new RosBounds2D
+            {
+                min_x = Mathf.Min(min_x, other.min_x),
+                max_x = Mathf.Max(max_x, other.max_x),
+                min_y = Mathf.Min(min_y, other.min_y),
+                max_y = Mathf.Max(max_y, other.max_y)
+            };
+        }
+
         public Vector2 Center => new Vector2(0.5f * (min_x + max_x), 0.5f * (min_y + max_y));
     }
 
     /// <summary>
     /// Rulebook constants and zone definitions loaded from config/kourobo2027_map.json.
+    /// The fallback values are the official field drawing ver1 (2026-11-16) in the ROS map frame.
     /// </summary>
     public sealed class Kourobo2027RuleConfig
     {
@@ -71,16 +94,23 @@ namespace RobotSim.Rules
         public const int ExchangeMultiplier = 5;
 
         public RosBounds2D FenceInnerBounds = new RosBounds2D { min_x = -3.27f, max_x = 3.27f, min_y = -3.32f, max_y = 3.32f };
-        public RosBounds2D SummitBounds = new RosBounds2D { min_x = -0.708f, max_x = 0.708f, min_y = -0.465f, max_y = 0.465f };
+        // Four 648x425 desks per level (1296x850, H1520); each team's side of the summit is one desk.
+        public RosBounds2D SummitBounds = new RosBounds2D { min_x = -0.648f, max_x = 0.648f, min_y = -0.425f, max_y = 0.425f };
         public float SummitHeightM = 1.520f;
+        // The 1000 mm huts sit at |x| 0.648..1.648; the bounds include the summit footprint.
         public RosBounds2D HutBounds = new RosBounds2D { min_x = -1.648f, max_x = 1.648f, min_y = -0.425f, max_y = 0.425f };
         public float HutHeightM = 0.600f;
+        // Mt. Fuji (summit, huts and trailheads) and its airspace are shared by both tags (II-1).
+        public RosBounds2D MountainSharedBounds = new RosBounds2D { min_x = -2.86f, max_x = 2.86f, min_y = -0.425f, max_y = 0.425f };
 
-        public RosBounds2D NoEntryTag1 = new RosBounds2D { min_x = -0.648f, max_x = 0.648f, min_y = -0.925f, max_y = -0.465f };
-        public RosBounds2D NoEntryTag2 = new RosBounds2D { min_x = -0.648f, max_x = 0.648f, min_y = 0.465f, max_y = 0.925f };
+        // No-entry zones (1116x410) inside the 90 mm timber frames; only touching their floor is a foul (II-7).
+        public RosBounds2D NoEntryTag1 = new RosBounds2D { min_x = -0.558f, max_x = 0.558f, min_y = -0.835f, max_y = -0.425f };
+        public RosBounds2D NoEntryTag2 = new RosBounds2D { min_x = -0.558f, max_x = 0.558f, min_y = 0.425f, max_y = 0.835f };
+        public RosBounds2D NoEntryFrameTag1 = new RosBounds2D { min_x = -0.648f, max_x = 0.648f, min_y = -0.925f, max_y = -0.425f };
+        public RosBounds2D NoEntryFrameTag2 = new RosBounds2D { min_x = -0.648f, max_x = 0.648f, min_y = 0.425f, max_y = 0.925f };
 
-        public RosBounds2D ExchangeTag1 = new RosBounds2D { min_x = -0.45f, max_x = 0.45f, min_y = -3.30f, max_y = -2.50f };
-        public RosBounds2D ExchangeTag2 = new RosBounds2D { min_x = -0.45f, max_x = 0.45f, min_y = 2.50f, max_y = 3.30f };
+        public RosBounds2D ExchangeTag1 = new RosBounds2D { min_x = -0.45f, max_x = 0.45f, min_y = -3.30f, max_y = -2.10f };
+        public RosBounds2D ExchangeTag2 = new RosBounds2D { min_x = -0.45f, max_x = 0.45f, min_y = 2.10f, max_y = 3.30f };
 
         public Dictionary<string, RosBounds2D> StartZones = new Dictionary<string, RosBounds2D>();
         public Dictionary<string, Vector4> StartSpawns = new Dictionary<string, Vector4>();
@@ -88,9 +118,10 @@ namespace RobotSim.Rules
         public Dictionary<string, RosBounds2D> StorageZones = new Dictionary<string, RosBounds2D>();
         public Dictionary<string, RosBounds2D> TeamAreas = new Dictionary<string, RosBounds2D>();
 
-        [Serializable] private class MapFileDto { public FieldDto field; public MountainDto mountain; public ZonesDto zones; }
+        [Serializable] private class MapFileDto { public FieldDto field; public MountainDto mountain; public ZonesDto zones; public ObstacleDto[] obstacles; }
         [Serializable] private class FieldDto { public RosBounds2D fence_inner_bounds_ros; }
-        [Serializable] private class MountainDto { public TierDto summit; public TierDto hut; }
+        [Serializable] private class MountainDto { public TierDto summit; public TierDto hut; public RosBounds2D shared_bounds_ros; }
+        [Serializable] private class ObstacleDto { public string id; public RosBounds2D bounds_ros; public float height_m; }
         [Serializable] private class TierDto { public RosBounds2D bounds_ros; public float height_m; }
         [Serializable] private class ZonesDto
         {
@@ -163,6 +194,28 @@ namespace RobotSim.Rules
                     LoadZoneList(dto.zones.object_storage_zones, cfg.StorageZones, null);
                     LoadZoneList(dto.zones.team_areas, cfg.TeamAreas, null);
                 }
+
+                if (dto.obstacles != null)
+                {
+                    foreach (var o in dto.obstacles)
+                    {
+                        if (o == null || !o.bounds_ros.IsValid) continue;
+                        if (o.id == "no_entry_frame_tag1") cfg.NoEntryFrameTag1 = o.bounds_ros;
+                        else if (o.id == "no_entry_frame_tag2") cfg.NoEntryFrameTag2 = o.bounds_ros;
+                    }
+                }
+
+                // Older map files have no shared bounds: Mt. Fuji is the summit, the huts and the trailheads together.
+                if (dto.mountain != null && dto.mountain.shared_bounds_ros.IsValid)
+                {
+                    cfg.MountainSharedBounds = dto.mountain.shared_bounds_ros;
+                }
+                else
+                {
+                    RosBounds2D shared = cfg.SummitBounds.Union(cfg.HutBounds);
+                    foreach (var trail in cfg.TrailheadZones.Values) shared = shared.Union(trail);
+                    cfg.MountainSharedBounds = shared;
+                }
             }
             catch (Exception ex)
             {
@@ -188,25 +241,28 @@ namespace RobotSim.Rules
 
         private void PopulateFallbackZones()
         {
-            StartZones["start_tag1_left"] = new RosBounds2D { min_x = -3.25f, max_x = -2.25f, min_y = -3.30f, max_y = -2.30f };
-            StartZones["start_tag1_right"] = new RosBounds2D { min_x = 2.25f, max_x = 3.25f, min_y = -3.30f, max_y = -2.30f };
-            StartZones["start_tag2_left"] = new RosBounds2D { min_x = -3.25f, max_x = -2.25f, min_y = 2.30f, max_y = 3.30f };
-            StartZones["start_tag2_right"] = new RosBounds2D { min_x = 2.25f, max_x = 3.25f, min_y = 2.30f, max_y = 3.30f };
+            // Start zones 900x900 in the corners
+            StartZones["start_tag1_left"] = new RosBounds2D { min_x = -3.25f, max_x = -2.35f, min_y = -3.30f, max_y = -2.40f };
+            StartZones["start_tag1_right"] = new RosBounds2D { min_x = 2.35f, max_x = 3.25f, min_y = -3.30f, max_y = -2.40f };
+            StartZones["start_tag2_left"] = new RosBounds2D { min_x = -3.25f, max_x = -2.35f, min_y = 2.40f, max_y = 3.30f };
+            StartZones["start_tag2_right"] = new RosBounds2D { min_x = 2.35f, max_x = 3.25f, min_y = 2.40f, max_y = 3.30f };
 
-            StartSpawns["start_tag1_left"] = new Vector4(-2.75f, -2.80f, 0f, 1.5708f);
-            StartSpawns["start_tag1_right"] = new Vector4(2.75f, -2.80f, 0f, 1.5708f);
-            StartSpawns["start_tag2_left"] = new Vector4(-2.75f, 2.80f, 0f, -1.5708f);
-            StartSpawns["start_tag2_right"] = new Vector4(2.75f, 2.80f, 0f, -1.5708f);
+            StartSpawns["start_tag1_left"] = new Vector4(-2.80f, -2.85f, 0f, 1.5708f);
+            StartSpawns["start_tag1_right"] = new Vector4(2.80f, -2.85f, 0f, 1.5708f);
+            StartSpawns["start_tag2_left"] = new Vector4(-2.80f, 2.85f, 0f, -1.5708f);
+            StartSpawns["start_tag2_right"] = new Vector4(2.80f, 2.85f, 0f, -1.5708f);
 
-            TrailheadZones["trailhead_tag1_left"] = new RosBounds2D { min_x = -1.95f, max_x = 0.0f, min_y = -1.35f, max_y = 0.0f };
-            TrailheadZones["trailhead_tag1_right"] = new RosBounds2D { min_x = 0.0f, max_x = 1.95f, min_y = -1.35f, max_y = 0.0f };
-            TrailheadZones["trailhead_tag2_left"] = new RosBounds2D { min_x = -1.95f, max_x = 0.0f, min_y = 0.0f, max_y = 1.35f };
-            TrailheadZones["trailhead_tag2_right"] = new RosBounds2D { min_x = 0.0f, max_x = 1.95f, min_y = 0.0f, max_y = 1.35f };
+            // Trailhead floor from the hut to the storage tape, split into each team's side
+            TrailheadZones["trailhead_tag1_left"] = new RosBounds2D { min_x = -2.86f, max_x = -1.648f, min_y = -0.425f, max_y = 0.0f };
+            TrailheadZones["trailhead_tag1_right"] = new RosBounds2D { min_x = 1.648f, max_x = 2.86f, min_y = -0.425f, max_y = 0.0f };
+            TrailheadZones["trailhead_tag2_left"] = new RosBounds2D { min_x = -2.86f, max_x = -1.648f, min_y = 0.0f, max_y = 0.425f };
+            TrailheadZones["trailhead_tag2_right"] = new RosBounds2D { min_x = 1.648f, max_x = 2.86f, min_y = 0.0f, max_y = 0.425f };
 
-            StorageZones["storage_tag1_left"] = new RosBounds2D { min_x = -3.25f, max_x = -2.65f, min_y = -2.25f, max_y = -0.05f };
-            StorageZones["storage_tag1_right"] = new RosBounds2D { min_x = 2.65f, max_x = 3.25f, min_y = -2.25f, max_y = -0.05f };
-            StorageZones["storage_tag2_left"] = new RosBounds2D { min_x = -3.25f, max_x = -2.65f, min_y = 0.05f, max_y = 2.25f };
-            StorageZones["storage_tag2_right"] = new RosBounds2D { min_x = 2.65f, max_x = 3.25f, min_y = 0.05f, max_y = 2.25f };
+            // Object storage 350x2400 along the side fences, from the tag boundary
+            StorageZones["storage_tag1_left"] = new RosBounds2D { min_x = -3.25f, max_x = -2.90f, min_y = -2.40f, max_y = 0.0f };
+            StorageZones["storage_tag1_right"] = new RosBounds2D { min_x = 2.90f, max_x = 3.25f, min_y = -2.40f, max_y = 0.0f };
+            StorageZones["storage_tag2_left"] = new RosBounds2D { min_x = -3.25f, max_x = -2.90f, min_y = 0.0f, max_y = 2.40f };
+            StorageZones["storage_tag2_right"] = new RosBounds2D { min_x = 2.90f, max_x = 3.25f, min_y = 0.0f, max_y = 2.40f };
 
             TeamAreas["tag1_left"] = new RosBounds2D { min_x = -3.27f, max_x = 0.0f, min_y = -3.32f, max_y = 0.0f };
             TeamAreas["tag1_right"] = new RosBounds2D { min_x = 0.0f, max_x = 3.27f, min_y = -3.32f, max_y = 0.0f };
@@ -225,6 +281,13 @@ namespace RobotSim.Rules
 
         public RosBounds2D GetNoEntryZone(TagTeam tag) => tag == TagTeam.Tag1 ? NoEntryTag1 : NoEntryTag2;
 
+        public RosBounds2D GetNoEntryFrame(TagTeam tag) => tag == TagTeam.Tag1 ? NoEntryFrameTag1 : NoEntryFrameTag2;
+
+        public static TeamColor GetTeamColor(TagTeam tag, FieldSide side)
+        {
+            return (tag == TagTeam.Tag1) == (side == FieldSide.Left) ? TeamColor.Red : TeamColor.Blue;
+        }
+
         public RosBounds2D GetStartZone(TagTeam tag, FieldSide side)
         {
             string key = "start_" + TeamKey(tag, side);
@@ -234,7 +297,7 @@ namespace RobotSim.Rules
         public Vector4 GetSpawnRos(TagTeam tag, FieldSide side)
         {
             string key = "start_" + TeamKey(tag, side);
-            return StartSpawns.TryGetValue(key, out var s) ? s : new Vector4(-2.75f, -2.80f, 0f, 1.5708f);
+            return StartSpawns.TryGetValue(key, out var s) ? s : new Vector4(-2.80f, -2.85f, 0f, 1.5708f);
         }
 
         public RosBounds2D GetStorageZone(TagTeam tag, FieldSide side)

@@ -92,6 +92,41 @@ namespace RobotSim.AI
             }
         }
 
+        // BucketGripPoint is 0.08 (lift carriage) + 0.42 (arm holder) in front of the robot origin at zero reach.
+        private const float GripForwardOffsetM = 0.50f;
+        // The chassis collider is 0.64 m square.
+        private const float ChassisHalfWidthM = 0.32f;
+        // Lift that carries a gripped bucket over the buckets and balls resting in the exchange zone.
+        private const float ExchangeClearLiftM = 0.50f;
+        // A gripped bucket is kinematic and plows through whatever it meets, so it travels above the buckets
+        // (0.255 m) and balls still resting in the storage.
+        private const float StorageCarryLiftM = 0.32f;
+        // The 90 mm timber on the tagmate boundary runs from the no-entry frame to the exchange zone. Standing at
+        // |x| >= 0.56 keeps the swept chassis corner (half diagonal 0.4525 m) about 6 cm clear of it while turning.
+        private const float SummitStandAbsX = 0.56f;
+
+        // Summit: each team's side is one 648x425 desk, which only fits two 273 mm buckets fully. The front row
+        // overhangs the front edge by ~9 cm with the center 4.5 cm inside it (a bucket partly on the tier counts,
+        // III-2 *4), and no bucket crosses x = 0 or y = 0. The back slot goes first so the arm and the carried
+        // bucket never pass over a bucket that is already placed.
+        private static readonly Vector2[] SummitSlotsAbs =
+        {
+            new Vector2(0.335f, 0.145f),
+            new Vector2(0.505f, 0.380f),
+            new Vector2(0.165f, 0.380f)
+        };
+        // In front of the no-entry frame (|y| <= 0.925) with the chassis clear of it.
+        private const float SummitStandAbsY = 1.44f;
+        // Hut: own side of the 1000 mm box at |x| 0.648..1.648.
+        private static readonly float[] HutSlotsAbsX = { 1.18f, 1.48f };
+        private const float HutSlotAbsY = 0.22f;
+        private const float HutStandAbsY = 0.96f;
+        private const float HutStandMinAbsX = 1.20f;
+        // Trailhead: own side of the floor from the hut (|x| 1.648) to the storage tape (|x| 2.86).
+        private static readonly float[] TrailheadSlotsAbsX = { 2.02f, 2.34f };
+        private const float TrailheadSlotAbsY = 0.21f;
+        private const float TrailheadStandAbsY = 0.93f;
+
         private KinematicOmniDrive _drive;
         private RobotMechanismController _mech;
         private KouroboRobotIdentity _identity;
@@ -161,6 +196,18 @@ namespace RobotSim.AI
 
         // Realistic hardware pacing so 3 full sets unfold across ~2:40 of the 3:00 match
         private float SpeedScale => difficulty == AIDifficulty.Aggressive ? 1.00f : 0.85f;
+
+        private float SignX => _identity.fieldSide == FieldSide.Left ? -1f : 1f;
+        private float SignY => _identity.tagTeam == TagTeam.Tag1 ? -1f : 1f;
+        private RosBounds2D ExchangeZone => _match.Config.GetExchangeZone(_identity.tagTeam);
+        // |y| of the exchange-zone edges facing the field (2.10) and the fence (3.30)
+        private float ExchangeNearAbsY => Mathf.Min(Mathf.Abs(ExchangeZone.min_y), Mathf.Abs(ExchangeZone.max_y));
+        private float ExchangeFarAbsY => Mathf.Max(Mathf.Abs(ExchangeZone.min_y), Mathf.Abs(ExchangeZone.max_y));
+        // Robots cross x = 0 only with the whole chassis inside the 1.2 m deep zone (III-6-1 h).
+        private float ExchangeBandAbsY => ExchangeNearAbsY + ChassisHalfWidthM + 0.06f;
+        private float ExchangeLaneAbsY => ExchangeNearAbsY + 0.50f;
+        // Farthest a robot goes past x = 0 to grip the partner's prop with the chassis still inside the 900 mm zone.
+        private float ExchangeMaxCrossAbsX => ExchangeZone.max_x - ChassisHalfWidthM - 0.04f;
 
         private void StepFSM()
         {
@@ -291,7 +338,21 @@ namespace RobotSim.AI
 
             Vector3 propRos = ROSCoordinateConverter.UnityToROSPosition(_targetBall.transform.position);
             ComputeStorageApproach(propRos, out Vector2 approachRos, out float yawToProp, out float reachM);
-            _mech.SetTargetPose(0.03f, reachM);
+            if (_mech.HeldBucket != null)
+            {
+                // Raise the gripped bucket before moving so it passes over the props still in the storage;
+                // the ball-loading sequence keeps it there.
+                _mech.SetTargetPose(StorageCarryLiftM, reachM);
+                if (_mech.CurrentLiftM < StorageCarryLiftM - 0.03f)
+                {
+                    _drive.SetExternalCommand(Vector3.zero, 0f);
+                    return;
+                }
+            }
+            else
+            {
+                _mech.SetTargetPose(0.03f, reachM);
+            }
 
             if (MoveTowardRos(approachRos, yawToProp, 0.14f, 0.16f))
             {
@@ -314,7 +375,9 @@ namespace RobotSim.AI
             int targetBallNum = Mathf.Min(2, _mech.CarriedBallsInBucketCount + _mech.HeldBalls.Count);
             StatusSummary = $"① バケツへ投入中 ({targetBallNum}/2)";
             _drive.SetExternalCommand(Vector3.zero, 0f);
-            _mech.SetTargetPose(0.08f, 0.06f);
+            // The stand can stop up to 0.14 m short of the ball, so the gripped bucket may sit over the next stored
+            // bucket: keep it above the stored buckets (collider rim 0.29 m) while the ball goes in.
+            _mech.SetTargetPose(StorageCarryLiftM, 0.06f);
 
             const float hoverDuration = 0.95f;
             const float insertDuration = 2.55f;
@@ -370,12 +433,31 @@ namespace RobotSim.AI
                 return;
             }
             StatusSummary = "② 交換ゾーンへ移動";
-            _mech.SetTargetPose(0.06f, 0.0f);
-
-            Vector2 dropEntry = GetExchangeEntryRos();
+            // Leave the storage with the filled bucket above the props still resting there
+            _mech.SetTargetPose(StorageCarryLiftM, 0.0f);
+            if (_mech.CurrentLiftM < StorageCarryLiftM - 0.03f)
+            {
+                _drive.SetExternalCommand(Vector3.zero, 0f);
+                return;
+            }
             float yaw = _identity.tagTeam == TagTeam.Tag1 ? -Mathf.PI * 0.5f : Mathf.PI * 0.5f;
 
-            if (MoveTowardRos(dropEntry, yaw, 0.14f, 0.16f))
+            // The previous bucket still waits on the drop spot for the partner: wait clear of the zone,
+            // and place this set without the exchange if the partner never takes it.
+            if (FindOwnExchangeZoneBucket() != null)
+            {
+                StatusSummary = "② 交換ゾーンの空き待ち";
+                MoveTowardRos(GetExchangeWaitRos(), yaw, 0.16f, 0.18f);
+                if (_stateTimer > 25f)
+                {
+                    ChoosePlannedTier();
+                    CurrentState = AIState.ApproachMountain;
+                    _stateTimer = 0f;
+                }
+                return;
+            }
+
+            if (MoveTowardRos(GetExchangeEntryRos(), yaw, 0.06f, 0.08f))
             {
                 CurrentState = AIState.DropForExchange;
                 _stateTimer = 0f;
@@ -386,7 +468,7 @@ namespace RobotSim.AI
         {
             StatusSummary = "② 交換ゾーンへ受渡 (×5)";
             _drive.SetExternalCommand(Vector3.zero, 0f);
-            _mech.SetTargetPose(0.03f, 0.24f);
+            _mech.SetTargetPose(0.03f, 0.0f);
 
             if ((_mech.IsAtTargetPose(0.04f) && _stateTimer >= 1.40f) || _stateTimer > 2.4f)
             {
@@ -396,7 +478,7 @@ namespace RobotSim.AI
                     {
                         _mech.DepositHeldBalls(_mech.HeldBucket);
                     }
-                    _mech.MarkBucketAndCarriedBallsExchangeState(enteredExchange: true, markExchangedDirect: false);
+                    _mech.MarkBucketAndCarriedBallsEnteredExchangeZone();
 
                     Vector2 dropRos = GetOwnExchangeDropRos();
                     Vector3 dropWorld = ROSCoordinateConverter.ROSToUnityPosition(dropRos.x, dropRos.y, 0.004f);
@@ -458,17 +540,15 @@ namespace RobotSim.AI
 
             Vector3 bRos = ROSCoordinateConverter.UnityToROSPosition(partnerBucket.transform.position);
             float yaw = _identity.tagTeam == TagTeam.Tag1 ? -Mathf.PI * 0.5f : Mathf.PI * 0.5f;
-            // Stand at |y| = 2.44m (chassis front reaches |y| = 2.76 inside exchange zone, while staying 0.48m clear of buckets at |y| = 3.06)
-            Vector2 standRos = bRos.y < 0f
-                ? new Vector2(bRos.x, Mathf.Clamp(bRos.y + 0.62f, -2.50f, -2.42f))
-                : new Vector2(bRos.x, Mathf.Clamp(bRos.y - 0.62f, 2.42f, 2.50f));
+            Vector2 standRos = GetExchangePickupStandRos(bRos, GripForwardOffsetM);
 
-            if (MoveTowardRos(standRos, yaw, 0.24f, 0.40f))
+            // Tight tolerances: the gripped bucket must not land on the own bucket next to it.
+            if (MoveTowardRos(standRos, yaw, 0.04f, 0.06f))
             {
-                // GrabBucket automatically captures all balls resting inside partnerBucket!
+                // GrabBucket captures the balls resting inside partnerBucket; scoring judges the exchange by color.
                 if (_mech.GrabBucket(partnerBucket))
                 {
-                    _mech.MarkBucketAndCarriedBallsExchangeState(enteredExchange: true, markExchangedDirect: true);
+                    _mech.MarkBucketAndCarriedBallsEnteredExchangeZone();
                 }
 
                 if (_mech.TotalBallsWithRobot >= 2)
@@ -510,15 +590,13 @@ namespace RobotSim.AI
             StatusSummary = "② 交換ボール回収";
             Vector3 bRos = ROSCoordinateConverter.UnityToROSPosition(ball.transform.position);
             float yaw = _identity.tagTeam == TagTeam.Tag1 ? -Mathf.PI * 0.5f : Mathf.PI * 0.5f;
-            Vector2 standRos = bRos.y < 0f
-                ? new Vector2(bRos.x, Mathf.Clamp(bRos.y + 0.38f, -2.75f, -2.56f))
-                : new Vector2(bRos.x, Mathf.Clamp(bRos.y - 0.38f, 2.56f, 2.75f));
+            Vector2 standRos = GetExchangePickupStandRos(bRos, 0.46f);
 
-            if (MoveTowardRos(standRos, yaw, 0.16f, 0.20f))
+            if (MoveTowardRos(standRos, yaw, 0.06f, 0.08f))
             {
                 if (_mech.GrabBall(ball))
                 {
-                    ball.MarkExchangedDirect(true);
+                    ball.MarkEnteredExchangeZone();
                     if (_mech.HeldBucket != null) _mech.DepositHeldBalls(_mech.HeldBucket);
                 }
             }
@@ -539,8 +617,24 @@ namespace RobotSim.AI
             GetPlacementPlan(_plannedTier, _placementSlotIndex, out Vector2 standRos, out float yawRad,
                 out float liftM, out _, out _, out _);
 
-            // Pre-raise lift while approaching (arm retracted to avoid obstacles)
-            _mech.SetTargetPose(liftM, 0.0f);
+            // Near the exchange zone the carried bucket must clear the buckets resting there before the robot moves.
+            Vector3 currentRos = ROSCoordinateConverter.UnityToROSPosition(transform.position);
+            bool nearExchange = Mathf.Abs(currentRos.y) >= ExchangeNearAbsY &&
+                                Mathf.Abs(currentRos.x) < ExchangeZone.max_x + ChassisHalfWidthM;
+            if (nearExchange)
+            {
+                _mech.SetTargetPose(Mathf.Max(liftM, ExchangeClearLiftM), 0.0f);
+                if (_mech.CurrentLiftM < ExchangeClearLiftM - 0.02f)
+                {
+                    _drive.SetExternalCommand(Vector3.zero, 0f);
+                    return;
+                }
+            }
+            else
+            {
+                // Pre-raise lift while approaching (arm retracted to avoid obstacles)
+                _mech.SetTargetPose(liftM, 0.0f);
+            }
 
             if (MoveTowardRos(standRos, yawRad, 0.10f, 0.12f))
             {
@@ -619,71 +713,92 @@ namespace RobotSim.AI
             _plannedTier = idx == 0 ? MountainTier.Summit : (idx == 1 ? MountainTier.Hut : MountainTier.Trailhead);
         }
 
+        /// <summary>
+        /// Where the AI puts its n-th set on a tier, in the ROS map frame, for team (tag, side).
+        /// All slots lie on the team's own side of Mt. Fuji (II-6).
+        /// </summary>
+        public static Vector2 GetPlacementRos(TagTeam tag, FieldSide side, MountainTier tier, int slotIdx, out float placeZ)
+        {
+            float signX = side == FieldSide.Left ? -1f : 1f;
+            float signY = tag == TagTeam.Tag1 ? -1f : 1f;
+            if (tier == MountainTier.Summit)
+            {
+                Vector2 abs = SummitSlotsAbs[slotIdx % SummitSlotsAbs.Length];
+                placeZ = 1.524f;
+                return new Vector2(signX * abs.x, signY * abs.y);
+            }
+            if (tier == MountainTier.Hut)
+            {
+                placeZ = 0.605f;
+                return new Vector2(signX * HutSlotsAbsX[slotIdx % HutSlotsAbsX.Length], signY * HutSlotAbsY);
+            }
+            placeZ = 0.005f;
+            return new Vector2(signX * TrailheadSlotsAbsX[slotIdx % TrailheadSlotsAbsX.Length], signY * TrailheadSlotAbsY);
+        }
+
+        public static int GetPlacementSlotCount(MountainTier tier)
+        {
+            return tier == MountainTier.Summit ? SummitSlotsAbs.Length
+                : tier == MountainTier.Hut ? HutSlotsAbsX.Length : TrailheadSlotsAbsX.Length;
+        }
+
         private void GetPlacementPlan(MountainTier tier, int slotIdx, out Vector2 standRos, out float yawRad,
             out float liftM, out float reachM, out Vector2 placeRos, out float placeZ)
         {
-            float signX = _identity.fieldSide == FieldSide.Left ? -1f : 1f;
-            float signY = _identity.tagTeam == TagTeam.Tag1 ? -1f : 1f;
+            placeRos = GetPlacementRos(_identity.tagTeam, _identity.fieldSide, tier, slotIdx, out placeZ);
 
             if (tier == MountainTier.Summit)
             {
-                // Place BACK-TO-FRONT so the arm never reaches over a previously placed bucket:
-                // Slot 0 = back center (0.37, 0.06), Slot 1 = front outer (0.56, 0.34), Slot 2 = front inner (0.18, 0.34).
-                // Every pair is >= 0.340m apart (bucket dia 0.273m -> >= 6.7cm clearance).
-                int s = slotIdx % 3;
-                float pxAbs = s == 0 ? 0.37f : (s == 1 ? 0.56f : 0.18f);
-                float pyAbs = s == 0 ? 0.06f : 0.34f;
-                float sxAbs = s == 1 ? 0.56f : 0.44f;
-                placeRos = new Vector2(signX * pxAbs, signY * pyAbs);
-                placeZ = 1.524f;
-
-                standRos = new Vector2(signX * sxAbs, signY * 1.44f);
-                Vector2 toPlace = placeRos - standRos;
-                yawRad = Mathf.Atan2(toPlace.y, toPlace.x);
+                // Reach over the no-entry zone from in front of its frame
+                standRos = new Vector2(SignX * SummitStandAbsX, SignY * SummitStandAbsY);
                 liftM = 1.58f;
-                reachM = Mathf.Clamp(toPlace.magnitude - 0.38f, 0.20f, 1.15f);
             }
             else if (tier == MountainTier.Hut)
             {
-                float pxAbs = 1.15f + 0.28f * (slotIdx % 2);
-                placeRos = new Vector2(signX * pxAbs, signY * 0.24f);
-                placeZ = 0.605f;
-                standRos = new Vector2(placeRos.x, signY * 0.96f);
-                yawRad = _identity.tagTeam == TagTeam.Tag1 ? Mathf.PI * 0.5f : -Mathf.PI * 0.5f;
+                standRos = new Vector2(SignX * Mathf.Max(Mathf.Abs(placeRos.x), HutStandMinAbsX), SignY * HutStandAbsY);
                 liftM = 0.64f;
-                reachM = Mathf.Clamp(Mathf.Abs(placeRos.y - standRos.y) - 0.36f, 0.15f, 0.85f);
             }
             else
             {
-                placeRos = new Vector2(signX * (1.20f + 0.30f * (slotIdx % 2)), signY * 0.72f);
-                placeZ = 0.005f;
-                standRos = new Vector2(placeRos.x, signY * 1.28f);
-                yawRad = _identity.tagTeam == TagTeam.Tag1 ? Mathf.PI * 0.5f : -Mathf.PI * 0.5f;
+                standRos = new Vector2(placeRos.x, SignY * TrailheadStandAbsY);
                 liftM = 0.04f;
-                reachM = 0.20f;
             }
+
+            // Reach so the gripped bucket ends right above the slot: the release only lowers it.
+            Vector2 toPlace = placeRos - standRos;
+            yawRad = Mathf.Atan2(toPlace.y, toPlace.x);
+            reachM = Mathf.Clamp(toPlace.magnitude - GripForwardOffsetM, 0f, _mech != null ? _mech.MaxReachM : 1.2f);
         }
 
         private Vector2 GetExchangeEntryRos()
         {
-            // Chassis front at |y|=2.76m overlaps ExchangeZone (|y|>=2.50m) while staying 0.48m clear of dropped buckets at |y|=3.06m
-            float sx = _identity.fieldSide == FieldSide.Left ? -0.46f : 0.46f;
-            float sy = _identity.tagTeam == TagTeam.Tag1 ? -2.44f : 2.44f;
-            return new Vector2(sx, sy);
+            // Stand on the own side of x = 0 with the drop spot right in front of the gripper
+            return new Vector2(SignX * 0.30f, SignY * ExchangeLaneAbsY);
         }
 
         private Vector2 GetOwnExchangeDropRos()
         {
-            float sx = _identity.fieldSide == FieldSide.Left ? -0.24f : 0.24f;
-            float sy = _identity.tagTeam == TagTeam.Tag1 ? -3.06f : 3.06f;
-            return new Vector2(sx, sy);
+            // Own half of the zone near the fence, 0.42 m from the partner's spot so a gripped bucket clears the other one
+            return new Vector2(SignX * 0.21f, SignY * (ExchangeFarAbsY - 0.20f));
         }
 
         private Vector2 GetExchangeWaitRos()
         {
-            float sx = _identity.fieldSide == FieldSide.Left ? -1.45f : 1.45f;
-            float sy = _identity.tagTeam == TagTeam.Tag1 ? -2.44f : 2.44f;
-            return new Vector2(sx, sy);
+            return new Vector2(SignX * 1.45f, SignY * ExchangeLaneAbsY);
+        }
+
+        /// <summary>
+        /// Stands straight behind a prop in the exchange zone, but never farther past x = 0 than keeps the chassis
+        /// inside the 900 mm wide zone (III-6-1 h).
+        /// </summary>
+        private Vector2 GetExchangePickupStandRos(Vector3 propRos, float gripForwardM)
+        {
+            float maxCross = ExchangeMaxCrossAbsX;
+            float x = _identity.fieldSide == FieldSide.Left
+                ? Mathf.Min(propRos.x, maxCross)
+                : Mathf.Max(propRos.x, -maxCross);
+            float yAbs = Mathf.Clamp(Mathf.Abs(propRos.y) - gripForwardM, ExchangeBandAbsY, ExchangeFarAbsY - ChassisHalfWidthM - 0.04f);
+            return new Vector2(x, SignY * yAbs);
         }
 
         private bool IsTagmateInsideExchangeZone()
@@ -694,7 +809,7 @@ namespace RobotSim.AI
                 var r = all[i];
                 if (r == null || r == _identity || r.tagTeam != _identity.tagTeam) continue;
                 Vector3 p = ROSCoordinateConverter.UnityToROSPosition(r.transform.position);
-                if (Mathf.Abs(p.x) < 0.85f && Mathf.Abs(p.y) > 2.15f) return true;
+                if (Mathf.Abs(p.x) < ExchangeZone.max_x + 0.40f && Mathf.Abs(p.y) > ExchangeNearAbsY) return true;
             }
             return false;
         }
@@ -726,22 +841,26 @@ namespace RobotSim.AI
             if (_identity.tagTeam == TagTeam.Tag1) targetRos.y = Mathf.Min(targetRos.y, -0.48f);
             else targetRos.y = Mathf.Max(targetRos.y, 0.48f);
 
-            // Keep inside own half-side unless BOTH robot and target are inside the exchange zone Y-band (|y| >= 2.36m)
-            RosBounds2D exchange = _match.Config.GetExchangeZone(_identity.tagTeam);
-            bool targetInExchangeBand = Mathf.Abs(targetRos.y) >= 2.36f && Mathf.Abs(targetRos.x) <= 0.60f;
-            bool currentInExchangeBand = Mathf.Abs(currentRos.y) >= 2.36f;
+            // Keep inside own half-side unless BOTH robot and target are deep enough in the exchange zone that the
+            // whole chassis is inside it (|y| >= 2.48m) when it crosses x = 0
+            RosBounds2D exchange = ExchangeZone;
+            float bandAbsY = ExchangeBandAbsY;
+            bool targetInExchangeBand = Mathf.Abs(targetRos.y) >= bandAbsY && Mathf.Abs(targetRos.x) <= exchange.max_x + 0.15f;
+            bool currentInExchangeBand = Mathf.Abs(currentRos.y) >= bandAbsY;
 
             if (targetInExchangeBand && !currentInExchangeBand)
             {
                 // Travel along the wide-open corridor (|x| in [1.45, 2.20]) clear of both No-Entry and storage props
                 float laneX = Mathf.Clamp(Mathf.Abs(currentRos.x), 1.45f, 2.20f);
-                targetRos = new Vector2(signX * laneX, signY * 2.44f);
+                targetRos = new Vector2(signX * laneX, signY * ExchangeLaneAbsY);
                 detouring = true;
             }
-            else if (currentInExchangeBand && !targetInExchangeBand && signX * currentRos.x < 0.46f)
+            else if (currentInExchangeBand && !targetInExchangeBand && signX * currentRos.x < exchange.max_x + 0.01f)
             {
-                // Exiting exchange zone from partner's side: slide horizontally back onto own side BEFORE leaving exchange Y-band
-                targetRos = new Vector2(signX * 0.54f, signY * 2.46f);
+                // Exiting exchange zone from partner's side: slide horizontally back onto own side BEFORE leaving exchange Y-band.
+                // Keep facing the fence: a turning chassis corner would stick out of the 900 mm zone past x = 0.
+                targetRos = new Vector2(signX * 0.54f, signY * ExchangeLaneAbsY);
+                targetYawRad = _identity.tagTeam == TagTeam.Tag1 ? -Mathf.PI * 0.5f : Mathf.PI * 0.5f;
                 detouring = true;
             }
             else if (!targetInExchangeBand && !exchange.Contains(targetRos.x, targetRos.y))
@@ -750,13 +869,16 @@ namespace RobotSim.AI
                 else targetRos.x = Mathf.Max(targetRos.x, 0.44f);
             }
 
-            // Avoid cutting diagonally across inflated No-Entry zone
-            // Lateral margin 0.56m clears rotated corners; Y margin 0.44m (|y|<=1.365m) stays strictly inside Summit standRos (|y|=1.44m)
-            RosBounds2D noEntry = _match.Config.GetNoEntryZone(_identity.tagTeam);
-            float neMinX = noEntry.min_x - 0.56f;
-            float neMaxX = noEntry.max_x + 0.56f;
-            float neMinY = noEntry.min_y - 0.44f;
-            float neMaxY = noEntry.max_y + 0.44f;
+            // Avoid cutting diagonally across the no-entry zone and its 90 mm timber frame.
+            // Lateral margin 0.48m clears rotated chassis corners and keeps the hut stand (|x| >= 1.20m) outside;
+            // Y margin 0.44m (|y| <= 1.365m) stays strictly inside the summit stand (|y| = 1.44m)
+            RosBounds2D frame = _match.Config.GetNoEntryFrame(_identity.tagTeam);
+            float neMinX = frame.min_x - 0.48f;
+            float neMaxX = frame.max_x + 0.48f;
+            float neMinY = frame.min_y - 0.44f;
+            float neMaxY = frame.max_y + 0.44f;
+            float frameHalfX = Mathf.Max(Mathf.Abs(frame.min_x), Mathf.Abs(frame.max_x));
+            float frameFarAbsY = Mathf.Max(Mathf.Abs(frame.min_y), Mathf.Abs(frame.max_y));
 
             Vector2 cur2 = new Vector2(currentRos.x, currentRos.y);
             bool pathHitsNoEntry = false;
@@ -773,9 +895,9 @@ namespace RobotSim.AI
             {
                 detouring = true;
                 // Route cleanly outside the inflated corner of the no-entry rectangle
-                float detourX = signX * 1.38f;
-                float detourY = signY * 1.56f;
-                if (Mathf.Abs(currentRos.x) < 1.24f)
+                float detourX = signX * (frameHalfX + 0.73f);
+                float detourY = signY * (frameFarAbsY + 0.635f);
+                if (Mathf.Abs(currentRos.x) < frameHalfX + 0.59f)
                 {
                     targetRos = new Vector2(detourX, currentRos.y);
                 }
@@ -788,6 +910,15 @@ namespace RobotSim.AI
             Vector2 delta = targetRos - new Vector2(currentRos.x, currentRos.y);
             float dist = delta.magnitude;
             float yawErr = Mathf.DeltaAngle(currentYaw * Mathf.Rad2Deg, targetYawRad * Mathf.Rad2Deg) * Mathf.Deg2Rad;
+            if (Mathf.Abs(yawErr) > 2.4f)
+            {
+                // Near-reversal: turn through the heading that points away from the tagmate boundary so the arm and
+                // a carried bucket swing over the own side, not across x = 0.
+                float outwardYaw = signX > 0f ? 0f : Mathf.PI;
+                float toOutward = Mathf.DeltaAngle(currentYaw * Mathf.Rad2Deg, outwardYaw * Mathf.Rad2Deg) * Mathf.Deg2Rad;
+                bool passesOutward = Mathf.Sign(toOutward) == Mathf.Sign(yawErr) && Mathf.Abs(toOutward) < Mathf.Abs(yawErr);
+                if (!passesOutward) yawErr -= Mathf.Sign(yawErr) * 2f * Mathf.PI;
+            }
 
             if (!detouring && dist <= posTol && Mathf.Abs(yawErr) <= yawTol)
             {

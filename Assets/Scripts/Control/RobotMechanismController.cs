@@ -396,19 +396,17 @@ namespace RobotSim.Control
             return list;
         }
 
-        public void MarkBucketAndCarriedBallsExchangeState(bool enteredExchange, bool markExchangedDirect = false)
+        /// <summary>
+        /// Records that the held bucket and the balls riding in it went through the exchange zone.
+        /// Scoring does not need this: exchange is judged by color when the props are placed.
+        /// </summary>
+        public void MarkBucketAndCarriedBallsEnteredExchangeZone()
         {
-            if (HeldBucket != null)
-            {
-                if (markExchangedDirect) HeldBucket.MarkExchangedDirect(true);
-                else if (enteredExchange) HeldBucket.MarkEnteredExchangeZone();
-            }
+            if (HeldBucket != null) HeldBucket.MarkEnteredExchangeZone();
             for (int i = 0; i < _carriedBallsInBucket.Count; i++)
             {
                 var b = _carriedBallsInBucket[i].Ball;
-                if (b == null) continue;
-                if (markExchangedDirect) b.MarkExchangedDirect(true);
-                else if (enteredExchange) b.MarkEnteredExchangeZone();
+                if (b != null) b.MarkEnteredExchangeZone();
             }
         }
 

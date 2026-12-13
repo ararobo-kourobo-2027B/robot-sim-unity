@@ -23,6 +23,10 @@
   - `W/A/S/D` + `Q/E` 移動に加え、`U/J`（昇降）・`I/K`（リーチ）・`F/Space`（バケツ）・`G/V`（ボール）および ROS 2 `/cmd_vel`, `/mechanism_cmd` に対応。
   - `LivoxMid360Sim` (`/clock`, `/livox/lidar`, `/livox/imu`)、`RealSenseDepthSim` (`/camera/camera/...`)、`ROSTfPublisher` (`/tf`: `base_link -> livox_frame / camera_depth_optical_frame`)。
   - `Kourobo2027Dashboard`: 座標、速度、指令追従誤差(RMS)、スコア、AI難易度・置き場ランダム配置切替を表示。
+- **描画 (Universal Render Pipeline 17.7)**:
+  - 品質レベルごとの URP アセットと Forward レンダラーは `Assets/URPDefaultResources/` にあります。色空間は Gamma のままです。
+  - マテリアルは `Universal Render Pipeline/Lit` です。透明バケツは Alpha + Preserve Specular Lighting で、Built-in Standard の Transparent と同じ合成です。フィールド FBX のマテリアルは、URP が有効な状態で取り込むと Lit になります。
+  - URP には `Camera.RenderWithShader` がないため、RealSense の深度と MID-360 の GPU 取得は `SensorDepthRenderer` がパイプラインに依存せず描画します。RealSense の RGB は URP のカメラ描画です。
 - **座標定義・静的PCDマップ生成ツール**:
   - `config/kourobo2027_map.json`: フィールド、山（山頂1.52m / 山小屋0.60m）、各ゾーン、木枠などの障害物、バケツ・ボール初期位置の座標定義。
   - `config/kourobo2027_static.pcd`: `gn10-pointcloud-localization` 用の静的3D点群マップ（195,052点）。

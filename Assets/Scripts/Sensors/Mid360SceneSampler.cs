@@ -21,8 +21,10 @@ namespace RobotSim.Sensors
             Vector3.up, Vector3.up, Vector3.back, Vector3.forward, Vector3.up, Vector3.up
         };
 
-        private Camera _camera;
-        private Shader _depthShader;
+        private const float NearClip = 0.001f;
+        private static readonly int OriginId = Shader.PropertyToID("_Mid360Origin");
+        private Material _depthMaterial;
+        private SensorDepthRenderer _depthRenderer;
         private ComputeShader _compute;
         private readonly RenderTexture[] _faces = new RenderTexture[6];
         private readonly Matrix4x4[] _viewProjections = new Matrix4x4[6];
@@ -61,33 +63,22 @@ namespace RobotSim.Sensors
             Resolution = Mathf.Clamp(Mathf.ClosestPowerOfTwo(resolution), 64, 2048);
             if (!preferGpu) return;
             if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback ||
-                !SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RGFloat) ||
-                GraphicsSettings.currentRenderPipeline != null)
+                !SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RGFloat))
             {
-                WarnFallback("Compute/async readback/RGFloat or Built-in Render Pipeline unavailable");
+                WarnFallback("Compute/async readback/RGFloat unavailable");
                 return;
             }
 
             try
             {
-                _depthShader = Resources.Load<Shader>("Mid360/Mid360RadialDepth");
+                var depthShader = Resources.Load<Shader>("Mid360/Mid360RadialDepth");
                 var source = Resources.Load<ComputeShader>("Mid360/Mid360SampleRanges");
-                if (_depthShader == null || !_depthShader.isSupported || source == null)
+                if (depthShader == null || !depthShader.isSupported || source == null)
                     throw new InvalidOperationException("MID360 GPU shader assets unavailable");
                 _compute = UnityEngine.Object.Instantiate(source);
                 _kernel = _compute.FindKernel("SampleRanges");
-                var cameraObject = new GameObject("MID360 Depth Capture") { hideFlags = HideFlags.HideAndDontSave };
-                _camera = cameraObject.AddComponent<Camera>();
-                _camera.enabled = false;
-                _camera.clearFlags = CameraClearFlags.SolidColor;
-                _camera.backgroundColor = Color.black;
-                _camera.fieldOfView = 90f;
-                _camera.aspect = 1f;
-                _camera.nearClipPlane = 0.001f;
-                _camera.allowHDR = false;
-                _camera.allowMSAA = false;
-                _camera.useOcclusionCulling = false;
-                _camera.renderingPath = RenderingPath.Forward;
+                _depthMaterial = new Material(depthShader) { hideFlags = HideFlags.HideAndDontSave };
+                _depthRenderer = new SensorDepthRenderer("MID360 radial depth");
                 for (int face = 0; face < 6; face++)
                 {
                     _faces[face] = new RenderTexture(Resolution, Resolution, 24, RenderTextureFormat.RGFloat,
@@ -196,15 +187,17 @@ namespace RobotSim.Sensors
             RenderTexture previousTarget = RenderTexture.active;
             try
             {
-                _camera.transform.position = origin;
-                _camera.cullingMask = layerMask;
-                _camera.farClipPlane = maxRange;
+                // Six 90-degree views drawn outside any camera, so capture does not depend
+                // on the render pipeline. Sampling uses the non-GPU projection: rendering into
+                // a texture follows Unity's convention (first row = bottom) on every graphics API.
+                var projection = Matrix4x4.Perspective(90f, 1f, NearClip, maxRange);
+                _depthMaterial.SetVector(OriginId, origin);
+                _depthRenderer.CollectRenderers(layerMask);
                 for (int face = 0; face < 6; face++)
                 {
-                    _camera.transform.rotation = Quaternion.LookRotation(FaceForward[face], FaceUp[face]);
-                    _camera.targetTexture = _faces[face];
-                    _viewProjections[face] = GL.GetGPUProjectionMatrix(_camera.projectionMatrix, true) * _camera.worldToCameraMatrix;
-                    _camera.RenderWithShader(_depthShader, "");
+                    var view = SensorDepthRenderer.ViewMatrix(origin, Quaternion.LookRotation(FaceForward[face], FaceUp[face]));
+                    _viewProjections[face] = projection * view;
+                    _depthRenderer.Render(_faces[face], _depthMaterial, view, projection);
                 }
                 if (Application.isPlaying)
                 {
@@ -216,7 +209,6 @@ namespace RobotSim.Sensors
             }
             finally
             {
-                _camera.targetTexture = null;
                 RenderTexture.active = previousTarget;
             }
         }
@@ -343,7 +335,9 @@ namespace RobotSim.Sensors
                 face.Release();
                 DestroyObject(face);
             }
-            if (_camera != null) DestroyObject(_camera.gameObject);
+            _depthRenderer?.Dispose();
+            _depthRenderer = null;
+            if (_depthMaterial != null) DestroyObject(_depthMaterial);
             if (_compute != null) DestroyObject(_compute);
         }
 

@@ -22,6 +22,7 @@ Shader "Hidden/Mid360/RadialDepth"
             float _Mid360Reflectivity;
             float _Mid360Transmission;
             float _Mid360Backscatter;
+            float3 _Mid360Origin; // Sensor origin (world); drawn outside a camera.
             struct v2f
             {
                 float4 position : SV_POSITION;
@@ -36,7 +37,7 @@ Shader "Hidden/Mid360/RadialDepth"
             }
             float2 frag(v2f i) : SV_Target
             {
-                float3 ray = i.worldPosition - _WorldSpaceCameraPos;
+                float3 ray = i.worldPosition - _Mid360Origin;
                 float range = length(ray);
                 if (_Mid360Transmission > 0)
                 {

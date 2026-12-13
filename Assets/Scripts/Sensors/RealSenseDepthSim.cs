@@ -29,7 +29,8 @@ namespace RobotSim.Sensors
         private IPublisher<sensor_msgs.msg.CameraInfo> _infoPub;
         private IPublisher<sensor_msgs.msg.CameraInfo> _colorInfoPub;
 
-        private Shader _depthShader;
+        private Material _depthMaterial;
+        private SensorDepthRenderer _depthRenderer;
         private byte[] _baseRgb;
         private ushort[] _baseDepthMm;
         private byte[] _outRgb;
@@ -49,14 +50,18 @@ namespace RobotSim.Sensors
         {
             _cam = GetComponent<Camera>();
             _cam.enabled = false;
-            _cam.depthTextureMode = DepthTextureMode.Depth;
 
             _rtColor = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
             _rtDepth = new RenderTexture(width, height, 24, RenderTextureFormat.RFloat);
             _texColor = new Texture2D(width, height, TextureFormat.RGB24, false);
             _texDepth = new Texture2D(width, height, TextureFormat.RFloat, false);
 
-            _depthShader = Shader.Find("Hidden/RealSenseLinearDepth");
+            Shader depthShader = Shader.Find("Hidden/RealSenseLinearDepth");
+            if (depthShader != null)
+                _depthMaterial = new Material(depthShader) { hideFlags = HideFlags.HideAndDontSave };
+            else
+                Debug.LogError("[RealSenseDepthSim] Shader Hidden/RealSenseLinearDepth not found; depth images stay empty.");
+            _depthRenderer = new SensorDepthRenderer("RealSense D435i depth");
             _baseRgb = new byte[width * height * 3];
             _baseDepthMm = new ushort[width * height];
             _outRgb = new byte[width * height * 3];
@@ -86,6 +91,12 @@ namespace RobotSim.Sensors
             }
             if (_rtColor != null) _rtColor.Release();
             if (_rtDepth != null) _rtDepth.Release();
+            _depthRenderer?.Dispose();
+            if (_depthMaterial != null)
+            {
+                if (Application.isPlaying) Destroy(_depthMaterial);
+                else DestroyImmediate(_depthMaterial);
+            }
         }
 
         private void InitROS2()
@@ -122,29 +133,26 @@ namespace RobotSim.Sensors
             _cam.clearFlags = CameraClearFlags.Skybox;
             _cam.targetTexture = _rtColor;
             _cam.Render();
+            _cam.targetTexture = null;
             RenderTexture.active = _rtColor;
             _texColor.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
 
-            if (_depthShader == null)
+            // Linear eye depth in meters for the same view and culling mask. It is drawn
+            // outside the camera, so it does not depend on the render pipeline; 0 = no return.
+            if (_depthMaterial != null)
             {
-                _depthShader = Shader.Find("Hidden/RealSenseLinearDepth");
-            }
-
-            _cam.clearFlags = CameraClearFlags.SolidColor;
-            _cam.backgroundColor = Color.black;
-            _cam.targetTexture = _rtDepth;
-            if (_depthShader != null)
-            {
-                _cam.RenderWithShader(_depthShader, "");
+                _depthRenderer.CollectRenderers(_cam.cullingMask);
+                _depthRenderer.Render(_rtDepth, _depthMaterial, _cam.worldToCameraMatrix,
+                    Matrix4x4.Perspective(_cam.fieldOfView, (float)width / height, _cam.nearClipPlane, _cam.farClipPlane));
+                RenderTexture.active = _rtDepth;
             }
             else
             {
-                _cam.Render();
+                RenderTexture.active = _rtDepth;
+                GL.Clear(true, true, Color.clear);
             }
-            RenderTexture.active = _rtDepth;
             _texDepth.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
             RenderTexture.active = null;
-            _cam.targetTexture = null;
 
             NativeArray<byte> rawRgb = _texColor.GetRawTextureData<byte>();
             NativeArray<float> rawDepthMeters = _texDepth.GetRawTextureData<float>();

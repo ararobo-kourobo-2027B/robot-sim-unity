@@ -18,4 +18,6 @@ Unity Editor の操作には `com.unity.pipeline` と Unity CLI を使います�
   Play Mode で検証する場合はフレーム・シミュレーション時刻の進行も確認します。
 - ROS 2 通信、機体の物理値、センサーの取得時刻・座標系・配信形式を変更した場合は、
   関連する `Assets/Scripts/Editor/*Verification.cs` の既存検証を実施します。
+- 描画は URP です。マテリアルは `Universal Render Pipeline/Lit` で作り、センサーの深度描画は
+  `SensorDepthRenderer` を使います（URP では `Camera.RenderWithShader` が使えません）。
 - `Library/`、`Temp/`、`Logs/`、`UserSettings/` は生成物です。コミットしません。

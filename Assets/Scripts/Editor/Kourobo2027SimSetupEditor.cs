@@ -56,44 +56,30 @@ namespace RobotSim.Editor
             public float[] unity;
         }
 
+        // URP Lit, with the keywords, render states and queue its material inspector would set.
         private static Material CreateMat(string name, Color color, float metallic = 0.2f, float smoothness = 0.4f)
         {
             Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-            if (shader == null) shader = Shader.Find("Standard");
-            if (shader == null) shader = Shader.Find("Mobile/Diffuse");
-            Material mat = new Material(shader) { name = name, color = color };
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
-            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
-            if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", smoothness);
+            if (shader == null)
+                throw new InvalidOperationException("URP Lit shader not found: the project renders with URP (com.unity.render-pipelines.universal).");
+            Material mat = new Material(shader) { name = name };
+            mat.SetColor("_BaseColor", color);
+            mat.SetFloat("_Metallic", metallic);
+            mat.SetFloat("_Smoothness", smoothness);
+            BaseShaderGUI.SetMaterialKeywords(mat, UnityEditor.Rendering.Universal.ShaderGUI.LitGUI.SetMaterialKeywords);
             return mat;
         }
 
+        // Clear plastic: diffuse fades with alpha while reflections stay (blend One, OneMinusSrcAlpha),
+        // as the Built-in Standard shader's Transparent mode rendered it. In URP that is Alpha with
+        // Preserve Specular Lighting; URP's Premultiply mode expects colors already multiplied by alpha.
         private static Material CreateTransparentMat(string name, Color color, float smoothness = 0.85f)
         {
             Material mat = CreateMat(name, color, 0.05f, smoothness);
-            if (mat.shader != null && mat.shader.name.Contains("Universal Render Pipeline"))
-            {
-                if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
-                if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
-                if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
-                mat.SetOverrideTag("RenderType", "Transparent");
-                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
-            }
-            else
-            {
-                // Built-in Standard Shader Transparent mode
-                if (mat.HasProperty("_Mode")) mat.SetFloat("_Mode", 3f);
-                mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                mat.SetInt("_ZWrite", 0);
-                mat.DisableKeyword("_ALPHATEST_ON");
-                mat.EnableKeyword("_ALPHABLEND_ON");
-                mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                mat.SetOverrideTag("RenderType", "Transparent");
-                mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
-            }
+            mat.SetFloat("_Surface", (float)BaseShaderGUI.SurfaceType.Transparent);
+            mat.SetFloat("_Blend", (float)BaseShaderGUI.BlendMode.Alpha);
+            mat.SetFloat("_BlendModePreserveSpecular", 1f);
+            BaseShaderGUI.SetMaterialKeywords(mat, UnityEditor.Rendering.Universal.ShaderGUI.LitGUI.SetMaterialKeywords);
             return mat;
         }
 
@@ -157,6 +143,7 @@ namespace RobotSim.Editor
             lightObj.transform.SetParent(envObj.transform, false);
             lightObj.transform.rotation = Quaternion.Euler(50f, -125f, 0f);
             Light light = lightObj.AddComponent<Light>();
+            lightObj.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalLightData>();
             light.type = LightType.Directional;
             light.intensity = 1.0f;
             light.color = new Color(1.0f, 0.99f, 0.97f);
@@ -167,6 +154,7 @@ namespace RobotSim.Editor
             // 2. Spectator Camera
             GameObject camObj = new GameObject("Spectator Camera");
             Camera specCam = camObj.AddComponent<Camera>();
+            camObj.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
             specCam.backgroundColor = new Color(0.18f, 0.20f, 0.23f);
             specCam.clearFlags = CameraClearFlags.SolidColor;
             camObj.tag = "MainCamera";
@@ -671,6 +659,7 @@ namespace RobotSim.Editor
                 rsObj.transform.localPosition = new Vector3(0f, 0.40f, 0.31f);
                 rsObj.transform.localRotation = Quaternion.Euler(10f, 0f, 0f);
                 Camera rsCam = rsObj.AddComponent<Camera>();
+                rsObj.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
                 rsCam.enabled = false;
                 rsCam.fieldOfView = 58.0f;
                 rsCam.nearClipPlane = 0.1f;

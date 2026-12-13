@@ -8,13 +8,17 @@
 ## 1. 主な機能と構成
 
 - **2027年「富士登山」フィールド (`Assets/Scenes/Kourobo2027_SimScene.unity`)**:
-  - `field.stl` から静的フィールド (`field_static.obj`)、バケツ12個 (`bucket.obj`, 0.978kg)、ボール24個 (`ball.obj`) を分離・メートル単位変換（原点＝フィールド床上面中心）して配置。
-  - スタートゾーン（4か所）、進入禁止ゾーン（黄色・山頂正面2か所）、オブジェクト交換ゾーン（緑・2か所）を可視化。
-- **簡易ロボット（700mm角以内・20kg）**:
-  - `KinematicOmniDrive`: `W/A/S/D` + `Q/E` による手動操縦、および ROS 2 `/cmd_vel` 受信による速度制御。
-  - `LivoxMid360Sim`: `/livox/lidar` (`sensor_msgs/PointCloud2`) と `/livox/imu` (`sensor_msgs/Imu`) を配信。
-  - `RealSenseDepthSim`: `/camera/color/image_raw`、`/camera/depth/image_rect_raw` 等を配信。
-  - `Kourobo2027Dashboard`: 画面上に ROS `map` 座標、速度、進入禁止ゾーン警告、リセットボタンを表示。
+  - `field.stl` から静的フィールド (`field_static.obj`)、中空複合コライダー付きバケツ12個 (`bucket.obj`, 0.978kg)、ボール24個 (`ball.obj`) を分離・配置。
+  - スタートゾーン（4か所）、進入禁止ゾーン（黄色・山頂正面2か所）、オブジェクト交換ゾーン（緑・各タッグ左右境界端 `exchange_tag1` / `exchange_tag2`）、登山口・置き場を可視化。
+- **競技ルール・自動採点・試合AI (`Kourobo2027MatchManager`, `KouroboMatchRobotAI`)**:
+  - 3分タイマー、山頂(`×4`)・山小屋(`×2`)・登山口(`×1`)・交換(`×5`)のリアルタイム採点、3D反則・強制リトライ判定。
+  - 自機 (`Robot_Tag1_Left`) に加え、タッグメイト (`Robot_Tag1_Right`) と敵タッグ2台 (`Robot_Tag2_Left/Right`) が試合フロー通りに自律動作。
+- **最高得点デモシーン (`Assets/Scenes/Kourobo2027_MaxScoreDemo.unity`)**:
+  - `RobotSim > Build Kourobo 2027 Max-Score Demo Scene` で生成。600pt全山頂 / 350pt各段1セットの試合フローを、スコアボード・フェーズ解説・倍速再生・カメラ切替付きで観戦可能。
+- **ロボット機構・センサー (`KinematicOmniDrive`, `RobotMechanismController`, `ROSTfPublisher`)**:
+  - `W/A/S/D` + `Q/E` 移動に加え、`U/J`（昇降）・`I/K`（リーチ）・`F/Space`（バケツ）・`G/V`（ボール）および ROS 2 `/cmd_vel`, `/mechanism_cmd` に対応。
+  - `LivoxMid360Sim` (`/clock`, `/livox/lidar`, `/livox/imu`)、`RealSenseDepthSim` (`/camera/camera/...`)、`ROSTfPublisher` (`/tf`: `base_link -> livox_frame / camera_depth_optical_frame`)。
+  - `Kourobo2027Dashboard`: 座標、速度、指令追従誤差(RMS)、スコア、AI難易度・置き場ランダム配置切替を表示。
 - **座標定義・静的PCDマップ生成ツール**:
   - `config/kourobo2027_map.json`: フィールド、山（山頂1.52m / 山小屋0.60m）、各ゾーン、バケツ・ボール初期位置の座標定義。
   - `config/kourobo2027_static.pcd`: `gn10-pointcloud-localization` 用の静的3D点群マップ（195,052点）。
@@ -39,16 +43,27 @@
 | トピック | 型 | 方向 | 内容 |
 |---|---|---|---|
 | `/cmd_vel` | `geometry_msgs/msg/Twist` | Sub | ロボット速度指令 |
+| `/mechanism_cmd` | `std_msgs/msg/Float64MultiArray` | Sub | `[lift_m, reach_m, bucket, ball, drop]` |
+| `/mechanism_state` | `std_msgs/msg/Float64MultiArray` | Pub | `[actual_lift_m, actual_reach_m, has_bucket, balls]` |
+| `/robot/emergency_stop` | `std_msgs/msg/Bool` | Sub | 遠隔非常停止 (Ⅳ-2⑨) |
+| `/sim/match_state` | `std_msgs/msg/String` | Pub | 試合フェーズ・残り時間・スコアJSON |
+| `/clock` | `rosgraph_msgs/msg/Clock` | Pub | シミュレーション時刻 |
+| `/tf` | `tf2_msgs/msg/TFMessage` | Pub | `base_link -> livox_frame / camera_depth_optical_frame` |
 | `/livox/lidar` | `sensor_msgs/msg/PointCloud2` | Pub | Mid-360 3D点群 |
 | `/livox/imu` | `sensor_msgs/msg/Imu` | Pub | Mid-360 内蔵IMU |
 | `/camera/camera/color/image_raw` | `sensor_msgs/msg/Image` | Pub | RealSense RGB画像 |
+| `/camera/camera/color/camera_info` | `sensor_msgs/msg/CameraInfo` | Pub | RealSense RGB内部パラメータ |
 | `/camera/camera/depth/image_rect_raw` | `sensor_msgs/msg/Image` | Pub | RealSense 深度画像 |
-| `/camera/camera/depth/camera_info` | `sensor_msgs/msg/CameraInfo` | Pub | RealSense カメラ内部パラメータ |
+| `/camera/camera/depth/camera_info` | `sensor_msgs/msg/CameraInfo` | Pub | RealSense 深度内部パラメータ |
 
-### 自己位置推定の起動例（Ubuntu / WSL2 / Jetson）
-1. 本リポジトリの `config/kourobo2027_static.pcd` を `gn10_pointcloud_localization` の `map/` へコピーします。
-2. `gn10_pointcloud_localization` のパラメータで `map_source_type: "pcd"`, `map_file_path: "kourobo2027_static.pcd"` を指定して起動します。
-3. Unity を Play 状態にすると、`/livox/lidar` と `/livox/imu` を受信して `map -> base_link` の TF が推定されます。
+### 自己位置推定・経路計画の起動例（Ubuntu 22.04 / ROS 2 Humble）
+1. Unity と ROS 2 ターミナルの `ROS_DOMAIN_ID`（デフォルト `0`）を一致させた状態で、Unity で `Kourobo2027_SimScene.unity` を Play します。
+2. ROS 2 側で以下を実行すると、`gn10_pointcloud_localization`（`kourobo2027_static.pcd`）と `gn10_navigation`（進入禁止・境界回避マップ）が起動します。
+   ```bash
+   source /opt/ros/humble/setup.bash
+   source ~/ros2_ws/install/setup.bash
+   ros2 launch robot_bringup kourobo2027_sim.launch.py
+   ```
 
 ---
 

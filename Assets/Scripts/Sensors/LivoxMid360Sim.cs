@@ -39,7 +39,9 @@ namespace RobotSim.Sensors
         [Tooltip("Pose reference only. All robot surfaces remain visible to LiDAR.")]
         [SerializeField] private Transform baseFrame;
         [Tooltip("ROS base_link coordinates, matching the external base_link -> livox_frame TF.")]
-        [SerializeField] private Vector3 sensorPositionRos = new Vector3(0.24f, -0.25f, 1.09f);
+        [SerializeField] private Vector3 sensorPositionRos = new Vector3(0.18f, 0f, 0.52f);
+        [Tooltip("When true, derive base_link -> livox_frame orientation and offset from Transform instead of legacy 2026 upside-down matrix.")]
+        [SerializeField] private bool useTransformMountPose = false;
 
         // Published raw points stay in the instantaneous LiDAR frame. Deskew belongs
         // to downstream consumers; the default acquisition includes scan motion.
@@ -80,6 +82,8 @@ namespace RobotSim.Sensors
         private bool _imuHavePose;
         private readonly Queue<sensor_msgs.msg.Imu> _completedImus = new Queue<sensor_msgs.msg.Imu>();
         private bool _destroying;
+        private Quaternion _livoxToBaseRos = Quaternion.identity;
+        private Quaternion _baseToLivoxRos = Quaternion.identity;
 
         public bool UsingGpu => _temporalScene != null ? _temporalScene.UsingGpu : _sceneSampler != null && _sceneSampler.UsingGpu;
         public long PublishedScanCount { get; private set; }
@@ -202,13 +206,21 @@ namespace RobotSim.Sensors
 
         private void Start()
         {
-            LoadPattern();
             if (baseFrame == null)
             {
                 var drive = GetComponentInParent<KinematicOmniDrive>();
                 if (drive != null) baseFrame = drive.transform;
             }
             _baseBody = baseFrame != null ? baseFrame.GetComponent<Rigidbody>() : null;
+            if (useTransformMountPose && baseFrame != null)
+            {
+                Vector3 localPosUnity = baseFrame.InverseTransformPoint(transform.position);
+                sensorPositionRos = Transformations.Unity2Ros(localPosUnity);
+                Quaternion relRotUnity = Quaternion.Inverse(baseFrame.rotation) * transform.rotation;
+                _livoxToBaseRos = Transformations.Unity2Ros(relRotUnity);
+                _baseToLivoxRos = Quaternion.Inverse(_livoxToBaseRos);
+            }
+            LoadPattern();
             if (simulateMotionDistortion)
             {
                 _temporalScene = new Mid360TemporalScene(useGpu);
@@ -269,7 +281,9 @@ namespace RobotSim.Sensors
 
                     Vector3 dLivox = new Vector3(rx, ry, rz).normalized;
                     _rayDirLivoxRos[i] = dLivox;
-                    _rayDirBaseRos[i] = RotateLivoxToBase(dLivox.x, dLivox.y, dLivox.z);
+                    _rayDirBaseRos[i] = useTransformMountPose
+                        ? _livoxToBaseRos * dLivox
+                        : RotateLivoxToBase(dLivox.x, dLivox.y, dLivox.z);
                     _referenceRanges[i] = ReferenceRangeAtTenPercent(elevation * Mathf.Rad2Deg);
                 }
             }
@@ -601,7 +615,10 @@ namespace RobotSim.Sensors
                 if (angle > 180) angle -= 360;
                 if (Mathf.Abs(angle) > 1e-6f) omega = axis * (angle * Mathf.Deg2Rad / dt);
             }
-            Vector3 chipBaseRos = sensorPositionRos + RotateLivoxToBase(0.011f, 0.02329f, -0.04412f);
+            Vector3 chipOffsetLivox = new Vector3(0.011f, 0.02329f, -0.04412f);
+            Vector3 chipBaseRos = sensorPositionRos + (useTransformMountPose
+                ? _livoxToBaseRos * chipOffsetLivox
+                : RotateLivoxToBase(chipOffsetLivox.x, chipOffsetLivox.y, chipOffsetLivox.z));
             Vector3 arm = new Vector3(-chipBaseRos.y, chipBaseRos.z, chipBaseRos.x);
             if (_baseBody != null) arm -= _baseBody.centerOfMass;
             _imuSampler.Capture(new Mid360ImuSampler.State
@@ -609,7 +626,9 @@ namespace RobotSim.Sensors
                 Time = time, Rotation = rotation, VelocityWorld = velocity, AngularVelocityWorld = omega
             }, NormalizePublishRate(imuPublishRateHz, 200f, MaxImuPublishRateHz), arm, Physics.gravity, sample =>
             {
-                var message = BuildImuMessage(sample, frameId);
+                var message = useTransformMountPose
+                    ? BuildImuMessage(sample, frameId, _baseToLivoxRos)
+                    : BuildImuMessage(sample, frameId);
                 lock (_imuLock) _completedImus.Enqueue(message);
                 GeneratedImuCount++;
                 LastGeneratedImuTimeSec = sample.Time;
@@ -620,6 +639,17 @@ namespace RobotSim.Sensors
 
         public static sensor_msgs.msg.Imu BuildImuMessage(Mid360ImuSampler.Sample sample, string frame)
         {
+            return BuildImuMessageCore(sample, frame, false, Quaternion.identity);
+        }
+
+        public static sensor_msgs.msg.Imu BuildImuMessage(Mid360ImuSampler.Sample sample, string frame, Quaternion baseToLivoxRos)
+        {
+            return BuildImuMessageCore(sample, frame, true, baseToLivoxRos);
+        }
+
+        private static sensor_msgs.msg.Imu BuildImuMessageCore(Mid360ImuSampler.Sample sample, string frame,
+            bool useCustomRotation, Quaternion baseToLivoxRos)
+        {
             ToRosTime(sample.Time, out int sec, out uint nanosec);
             var imu = new sensor_msgs.msg.Imu();
             imu.Header.Frame_id = frame;
@@ -628,9 +658,15 @@ namespace RobotSim.Sensors
             Vector3 angular = inverse * sample.AngularVelocityWorld;
             // Angular velocity is an axial vector: the handedness conversion
             // has the opposite sign from the polar acceleration conversion.
-            Vector3 angularLivox = RotateBaseToLivox(-angular.z, angular.x, -angular.y);
+            Vector3 angularBase = new Vector3(-angular.z, angular.x, -angular.y);
+            Vector3 angularLivox = useCustomRotation
+                ? baseToLivoxRos * angularBase
+                : RotateBaseToLivox(angularBase.x, angularBase.y, angularBase.z);
             Vector3 acceleration = inverse * sample.SpecificForceWorld;
-            Vector3 accelerationLivox = RotateBaseToLivox(acceleration.z, -acceleration.x, acceleration.y);
+            Vector3 accelBase = new Vector3(acceleration.z, -acceleration.x, acceleration.y);
+            Vector3 accelerationLivox = useCustomRotation
+                ? baseToLivoxRos * accelBase
+                : RotateBaseToLivox(accelBase.x, accelBase.y, accelBase.z);
             imu.Angular_velocity.X = angularLivox.x; imu.Angular_velocity.Y = angularLivox.y; imu.Angular_velocity.Z = angularLivox.z;
             // livox_ros_driver2 forwards the device's accelerometer values in g.
             // Keep physics/sampling in SI and convert only at the ROS adapter.

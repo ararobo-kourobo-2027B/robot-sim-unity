@@ -79,23 +79,167 @@
     ],
     "exchange_zones": [
       {
-        "id": "exchange_left",
-        "description": "Object exchange zone (Left/Red-Blue boundary, estimated)",
+        "id": "exchange_tag1",
+        "tag": "tag1",
+        "description": "Object exchange zone (Tag 1 center-bottom boundary between tagmates, estimated)",
         "bounds_ros": {
-          "min_x": -3.25,
-          "max_x": -2.45,
-          "min_y": -0.45,
-          "max_y": 0.45
+          "min_x": -0.45,
+          "max_x": 0.45,
+          "min_y": -3.3,
+          "max_y": -2.5
         }
       },
       {
-        "id": "exchange_right",
-        "description": "Object exchange zone (Right/Red-Blue boundary, estimated)",
+        "id": "exchange_tag2",
+        "tag": "tag2",
+        "description": "Object exchange zone (Tag 2 center-top boundary between tagmates, estimated)",
         "bounds_ros": {
-          "min_x": 2.45,
+          "min_x": -0.45,
+          "max_x": 0.45,
+          "min_y": 2.5,
+          "max_y": 3.3
+        }
+      }
+    ],
+    "trailhead_zones": [
+      {
+        "id": "trailhead_tag1_left",
+        "tag": "tag1",
+        "side": "left",
+        "description": "Mt. Fuji trailhead zone around mountain base (Tag 1 left, estimated)",
+        "bounds_ros": {
+          "min_x": -1.95,
+          "max_x": 0.0,
+          "min_y": -1.35,
+          "max_y": 0.0
+        }
+      },
+      {
+        "id": "trailhead_tag1_right",
+        "tag": "tag1",
+        "side": "right",
+        "description": "Mt. Fuji trailhead zone around mountain base (Tag 1 right, estimated)",
+        "bounds_ros": {
+          "min_x": 0.0,
+          "max_x": 1.95,
+          "min_y": -1.35,
+          "max_y": 0.0
+        }
+      },
+      {
+        "id": "trailhead_tag2_left",
+        "tag": "tag2",
+        "side": "left",
+        "description": "Mt. Fuji trailhead zone around mountain base (Tag 2 left, estimated)",
+        "bounds_ros": {
+          "min_x": -1.95,
+          "max_x": 0.0,
+          "min_y": 0.0,
+          "max_y": 1.35
+        }
+      },
+      {
+        "id": "trailhead_tag2_right",
+        "tag": "tag2",
+        "side": "right",
+        "description": "Mt. Fuji trailhead zone around mountain base (Tag 2 right, estimated)",
+        "bounds_ros": {
+          "min_x": 0.0,
+          "max_x": 1.95,
+          "min_y": 0.0,
+          "max_y": 1.35
+        }
+      }
+    ],
+    "object_storage_zones": [
+      {
+        "id": "storage_tag1_left",
+        "tag": "tag1",
+        "side": "left",
+        "bounds_ros": {
+          "min_x": -3.25,
+          "max_x": -2.65,
+          "min_y": -2.25,
+          "max_y": -0.05
+        }
+      },
+      {
+        "id": "storage_tag1_right",
+        "tag": "tag1",
+        "side": "right",
+        "bounds_ros": {
+          "min_x": 2.65,
           "max_x": 3.25,
-          "min_y": -0.45,
-          "max_y": 0.45
+          "min_y": -2.25,
+          "max_y": -0.05
+        }
+      },
+      {
+        "id": "storage_tag2_left",
+        "tag": "tag2",
+        "side": "left",
+        "bounds_ros": {
+          "min_x": -3.25,
+          "max_x": -2.65,
+          "min_y": 0.05,
+          "max_y": 2.25
+        }
+      },
+      {
+        "id": "storage_tag2_right",
+        "tag": "tag2",
+        "side": "right",
+        "bounds_ros": {
+          "min_x": 2.65,
+          "max_x": 3.25,
+          "min_y": 0.05,
+          "max_y": 2.25
+        }
+      }
+    ],
+    "team_areas": [
+      {
+        "id": "tag1_left",
+        "tag": "tag1",
+        "side": "left",
+        "bounds_ros": {
+          "min_x": -3.27,
+          "max_x": 0.0,
+          "min_y": -3.32,
+          "max_y": 0.0
+        }
+      },
+      {
+        "id": "tag1_right",
+        "tag": "tag1",
+        "side": "right",
+        "bounds_ros": {
+          "min_x": 0.0,
+          "max_x": 3.27,
+          "min_y": -3.32,
+          "max_y": 0.0
+        }
+      },
+      {
+        "id": "tag2_left",
+        "tag": "tag2",
+        "side": "left",
+        "bounds_ros": {
+          "min_x": -3.27,
+          "max_x": 0.0,
+          "min_y": 0.0,
+          "max_y": 3.32
+        }
+      },
+      {
+        "id": "tag2_right",
+        "tag": "tag2",
+        "side": "right",
+        "bounds_ros": {
+          "min_x": 0.0,
+          "max_x": 3.27,
+          "min_y": 0.0,
+          "max_y": 3.32
         }
       }
     ],

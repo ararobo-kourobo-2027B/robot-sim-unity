@@ -30,6 +30,22 @@ namespace RobotSim.Control
         [SerializeField, Range(0f, 1f)] private float rollingFriction = 0.05f;
         [SerializeField, HideInInspector] private bool bodyPhysicsBaked;
 
+        [Header("Multi-Robot & Control Mode")]
+        [SerializeField] private bool enableManualInput = true;
+        [SerializeField] private bool enableRosControl = true;
+        [SerializeField] private bool publishAsPrimarySharedState = true;
+        [SerializeField] private string rosNamespace = string.Empty;
+
+        public bool EnableManualInput { get => enableManualInput; set => enableManualInput = value; }
+        public bool EnableRosControl { get => enableRosControl; set => enableRosControl = value; }
+        public bool PublishAsPrimarySharedState { get => publishAsPrimarySharedState; set => publishAsPrimarySharedState = value; }
+        public string RosNamespace { get => rosNamespace; set => rosNamespace = value ?? string.Empty; }
+        public bool IsEmergencyStopped { get; private set; }
+        public Vector3 LastCommandedRosVelocity { get; private set; }
+        public float LastCommandedRosYawRate { get; private set; }
+        public float TrackingErrorInstantMps { get; private set; }
+        public float TrackingErrorRmsMps { get; private set; }
+
         public readonly struct MotionState
         {
             public readonly Vector3 Position;
@@ -72,6 +88,9 @@ namespace RobotSim.Control
         private Vector3 _targetLocalVelocity;
         private float _targetAngularZ;
         private double _lastRosCmdSec = -10;
+        private bool _externalCmdActive;
+        private Vector3 _externalLocalVelocity;
+        private float _externalAngularZ;
         private bool _manualKeyActive;
         private bool _manualTranslationActive;
         private Quaternion _manualMovementRotation;
@@ -92,6 +111,36 @@ namespace RobotSim.Control
         private ROS2Node _node;
         private ISubscription<geometry_msgs.msg.Twist> _subCmdVel;
         private ISubscription<geometry_msgs.msg.Twist> _subRobotOpCmdVel;
+        private MotionState _instanceState = new MotionState(Vector3.zero, Quaternion.identity,
+            Vector3.zero, Vector3.zero, 0f);
+        private float _trackingSquaredAvg;
+
+        public MotionState GetInstanceMotionState() => _instanceState;
+        public Vector3 InstancePosition => _instanceState.Position;
+        public Quaternion InstanceRotation => _instanceState.Rotation;
+        public float InstanceYawRad => -Mathf.DeltaAngle(0f, _instanceState.Rotation.eulerAngles.y) * Mathf.Deg2Rad;
+        public Vector3 InstanceLinearVelocityWorld => _instanceState.LinearVelocityWorld;
+
+        public void SetEmergencyStop(bool estop)
+        {
+            IsEmergencyStopped = estop;
+            if (estop)
+            {
+                lock (_commandLock)
+                {
+                    _targetLocalVelocity = Vector3.zero;
+                    _targetAngularZ = 0f;
+                    _lastRosCmdSec = -10;
+                    _externalCmdActive = false;
+                    _externalLocalVelocity = Vector3.zero;
+                    _externalAngularZ = 0f;
+                }
+                _manualKeyActive = false;
+                _rampedLocalVelocity = Vector3.zero;
+                _rampedWorldVelocity = Vector3.zero;
+                _rampedAngularZ = 0f;
+            }
+        }
 
         private void Awake()
         {
@@ -204,29 +253,51 @@ namespace RobotSim.Control
 
         private void InitROS2()
         {
-            if (_ros2Unity == null || !_ros2Unity.Ok() || _node != null) return;
-            _node = _ros2Unity.CreateNode("unity_omni_drive");
-            _subCmdVel = _node.CreateSubscription<geometry_msgs.msg.Twist>("/cmd_vel", OnTwistReceived);
+            if (!enableRosControl || _ros2Unity == null || !_ros2Unity.Ok() || _node != null) return;
+            string nsPrefix = string.IsNullOrEmpty(rosNamespace) ? string.Empty : "/" + rosNamespace.Trim('/');
+            string nodeSuffix = string.IsNullOrEmpty(rosNamespace) ? "unity_omni_drive" : $"unity_omni_drive_{rosNamespace.Trim('/').Replace('/', '_')}";
+            _node = _ros2Unity.CreateNode(nodeSuffix);
+            _subCmdVel = _node.CreateSubscription<geometry_msgs.msg.Twist>(nsPrefix + "/cmd_vel", OnTwistReceived);
             _subRobotOpCmdVel = _node.CreateSubscription<geometry_msgs.msg.Twist>(
-                "/robot/operation/cmd_vel", OnTwistReceived);
-            Debug.Log("[KinematicOmniDrive] Dynamic Rigidbody drive subscribed to /cmd_vel and /robot/operation/cmd_vel");
+                nsPrefix + "/robot/operation/cmd_vel", OnTwistReceived);
+            Debug.Log($"[KinematicOmniDrive] Dynamic Rigidbody drive subscribed to {nsPrefix}/cmd_vel and {nsPrefix}/robot/operation/cmd_vel");
         }
 
         private void OnTwistReceived(geometry_msgs.msg.Twist twist)
         {
+            if (IsEmergencyStopped) return;
             SetVelocityCommand(new Vector3((float)twist.Linear.X, (float)twist.Linear.Y, 0f),
                 (float)twist.Angular.Z);
+        }
+
+        // In-process AI/script command: persists across slow Editor frames and timeScale multipliers.
+        public void SetExternalCommand(Vector3 linearRos, float angularRosZ)
+        {
+            if (IsEmergencyStopped) return;
+            if (!IsFinite(linearRos.x) || !IsFinite(linearRos.y) || !IsFinite(angularRosZ)) return;
+            Vector3 desiredLocal = Vector3.ClampMagnitude(new Vector3(-linearRos.y, 0f, linearRos.x), maxLinearSpeed);
+            LastCommandedRosVelocity = new Vector3(desiredLocal.z, -desiredLocal.x, 0f);
+            LastCommandedRosYawRate = Mathf.Clamp(angularRosZ, -maxAngularSpeed, maxAngularSpeed);
+            lock (_commandLock)
+            {
+                _externalCmdActive = true;
+                _externalLocalVelocity = desiredLocal;
+                _externalAngularZ = LastCommandedRosYawRate;
+            }
         }
 
         // ROS coordinates: x forward, y left, positive angular z counterclockwise.
         public void SetVelocityCommand(Vector3 linearRos, float angularRosZ)
         {
+            if (IsEmergencyStopped) return;
             if (!IsFinite(linearRos.x) || !IsFinite(linearRos.y) || !IsFinite(angularRosZ)) return;
             Vector3 desiredLocal = Vector3.ClampMagnitude(new Vector3(-linearRos.y, 0f, linearRos.x), maxLinearSpeed);
+            LastCommandedRosVelocity = new Vector3(desiredLocal.z, -desiredLocal.x, 0f);
+            LastCommandedRosYawRate = Mathf.Clamp(angularRosZ, -maxAngularSpeed, maxAngularSpeed);
             lock (_commandLock)
             {
                 _targetLocalVelocity = desiredLocal;
-                _targetAngularZ = Mathf.Clamp(angularRosZ, -maxAngularSpeed, maxAngularSpeed);
+                _targetAngularZ = LastCommandedRosYawRate;
                 _lastRosCmdSec = _commandWatch.Elapsed.TotalSeconds;
             }
         }
@@ -236,6 +307,11 @@ namespace RobotSim.Control
         private void Update()
         {
             InitROS2();
+            if (!enableManualInput || IsEmergencyStopped)
+            {
+                if (_manualKeyActive) UpdateManualCommand(Vector3.zero, 0f, false);
+                return;
+            }
             bool forward = Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow);
             bool backward = Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow);
             bool left = Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow);
@@ -273,18 +349,48 @@ namespace RobotSim.Control
             _previousVelocityWorld = velocity;
             PublishMotionState();
 
+            if (IsEmergencyStopped)
+            {
+                Vector3 stopAccel = Vector3.ClampMagnitude(new Vector3(-velocity.x, 0f, -velocity.z) / dt, maxDriveAcceleration);
+                _rb.AddForce(stopAccel * _rb.mass, ForceMode.Force);
+                _rb.AddTorque(Vector3.up * Mathf.Clamp(-_rb.angularVelocity.y / dt, -maxYawDriveAcceleration, maxYawDriveAcceleration), ForceMode.Acceleration);
+                TrackingErrorInstantMps = 0f;
+                return;
+            }
+
             Vector3 localVelocity;
             float angularZ;
             lock (_commandLock)
             {
                 bool fresh = _commandWatch.Elapsed.TotalSeconds - _lastRosCmdSec <= commandTimeout;
-                localVelocity = fresh ? _targetLocalVelocity : Vector3.zero;
-                angularZ = fresh ? _targetAngularZ : 0f;
+                if (fresh)
+                {
+                    localVelocity = _targetLocalVelocity;
+                    angularZ = _targetAngularZ;
+                }
+                else if (_externalCmdActive)
+                {
+                    localVelocity = _externalLocalVelocity;
+                    angularZ = _externalAngularZ;
+                }
+                else
+                {
+                    localVelocity = Vector3.zero;
+                    angularZ = 0f;
+                }
             }
             if (_manualKeyActive)
             {
                 angularZ = _manualAngularZ;
             }
+
+            // Track command-to-actual velocity error for hardware requirement benchmarking
+            Vector3 cmdWorldPlanar = _manualKeyActive ? _manualWorldVelocity : (_rb.rotation * localVelocity);
+            Vector3 actWorldPlanar = new Vector3(velocity.x, 0f, velocity.z);
+            float err = Vector3.Distance(cmdWorldPlanar, actWorldPlanar);
+            TrackingErrorInstantMps = err;
+            _trackingSquaredAvg = Mathf.Lerp(_trackingSquaredAvg, err * err, Mathf.Clamp01(dt * 2f));
+            TrackingErrorRmsMps = Mathf.Sqrt(_trackingSquaredAvg);
 
             // Ground contact supplies traction. No drive forces while falling or airborne.
             if (!IsGrounded)
@@ -343,7 +449,11 @@ namespace RobotSim.Control
             Quaternion rotation = _rb.rotation;
             var state = new MotionState(_rb.position, rotation, _rb.linearVelocity,
                 Quaternion.Inverse(rotation) * _accelerationWorld, -_rb.angularVelocity.y);
-            lock (StateLock) _state = state;
+            _instanceState = state;
+            if (publishAsPrimarySharedState)
+            {
+                lock (StateLock) _state = state;
+            }
         }
 
         private void OnCollisionEnter(Collision collision) => UpdateGroundContact(collision);

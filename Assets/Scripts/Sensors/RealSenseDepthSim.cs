@@ -27,6 +27,7 @@ namespace RobotSim.Sensors
         private IPublisher<sensor_msgs.msg.Image> _colorPub;
         private IPublisher<sensor_msgs.msg.Image> _depthPub;
         private IPublisher<sensor_msgs.msg.CameraInfo> _infoPub;
+        private IPublisher<sensor_msgs.msg.CameraInfo> _colorInfoPub;
 
         private Shader _depthShader;
         private byte[] _baseRgb;
@@ -96,6 +97,7 @@ namespace RobotSim.Sensors
                 _colorPub = _node.CreatePublisher<sensor_msgs.msg.Image>("/camera/camera/color/image_raw");
                 _depthPub = _node.CreatePublisher<sensor_msgs.msg.Image>("/camera/camera/depth/image_rect_raw");
                 _infoPub = _node.CreatePublisher<sensor_msgs.msg.CameraInfo>("/camera/camera/depth/camera_info");
+                _colorInfoPub = _node.CreatePublisher<sensor_msgs.msg.CameraInfo>("/camera/camera/color/camera_info");
                 if (!_executableRegistered)
                 {
                     _ros2Unity.RegisterExecutable(OnBackgroundTick);
@@ -174,11 +176,20 @@ namespace RobotSim.Sensors
 
         private void OnBackgroundTick()
         {
-            if (_colorPub == null || _depthPub == null || _infoPub == null) return;
+            if (_colorPub == null || _depthPub == null || _infoPub == null || _colorInfoPub == null) return;
 
-            double now = _pubWatch.Elapsed.TotalSeconds;
-            if (now - _lastPubSec < 1.0 / frameRate) return;
-            _lastPubSec = now;
+            double simNow = LivoxMid360Sim.CurrentSimTimeSec;
+            if (simNow <= 0.0)
+            {
+                double wallNow = _pubWatch.Elapsed.TotalSeconds;
+                if (wallNow - _lastPubSec < 1.0 / frameRate) return;
+                _lastPubSec = wallNow;
+            }
+            else
+            {
+                if (simNow - _lastPubSec < 1.0 / frameRate) return;
+                _lastPubSec = simNow;
+            }
 
             LivoxMid360Sim.GetSimTime(out int sec, out uint nanosec);
 
@@ -231,6 +242,7 @@ namespace RobotSim.Sensors
             double[] pArr = new double[] { _fx, 0, _cx, 0, 0, _fy, _cy, 0, 0, 0, 1, 0 };
             Array.Copy(pArr, infoMsg.P, 12);
             _infoPub.Publish(infoMsg);
+            _colorInfoPub.Publish(infoMsg);
         }
     }
 }

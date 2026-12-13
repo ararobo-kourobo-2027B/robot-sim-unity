@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
+using Unity.Burst;
 using Unity.Collections;
+using Unity.Jobs;
 using UnityEngine;
 using ROS2;
 using Debug = UnityEngine.Debug;
@@ -31,11 +33,14 @@ namespace RobotSim.Sensors
 
         private Material _depthMaterial;
         private SensorDepthRenderer _depthRenderer;
+        private NativeArray<byte> _frameRgb;
+        private NativeArray<ushort> _frameDepthMm;
         private byte[] _baseRgb;
         private ushort[] _baseDepthMm;
         private byte[] _outRgb;
         private byte[] _outDepthBytes;
         private readonly object _frameLock = new object();
+        private volatile bool _haveFrame;
 
         private float _fx;
         private float _fy;
@@ -56,12 +61,15 @@ namespace RobotSim.Sensors
             _texColor = new Texture2D(width, height, TextureFormat.RGB24, false);
             _texDepth = new Texture2D(width, height, TextureFormat.RFloat, false);
 
-            Shader depthShader = Shader.Find("Hidden/RealSenseLinearDepth");
+            // Under Resources, so that player builds include it.
+            Shader depthShader = Resources.Load<Shader>("RealSense/RealSenseLinearDepth");
             if (depthShader != null)
                 _depthMaterial = new Material(depthShader) { hideFlags = HideFlags.HideAndDontSave };
             else
-                Debug.LogError("[RealSenseDepthSim] Shader Hidden/RealSenseLinearDepth not found; depth images stay empty.");
+                Debug.LogError("[RealSenseDepthSim] Shader Resources/RealSense/RealSenseLinearDepth not found; depth images stay empty.");
             _depthRenderer = new SensorDepthRenderer("RealSense D435i depth");
+            _frameRgb = new NativeArray<byte>(width * height * 3, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            _frameDepthMm = new NativeArray<ushort>(width * height, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             _baseRgb = new byte[width * height * 3];
             _baseDepthMm = new ushort[width * height];
             _outRgb = new byte[width * height * 3];
@@ -78,7 +86,6 @@ namespace RobotSim.Sensors
 
         private void Start()
         {
-            CaptureFromUnityCamera();
             InitROS2();
         }
 
@@ -97,11 +104,13 @@ namespace RobotSim.Sensors
                 if (Application.isPlaying) Destroy(_depthMaterial);
                 else DestroyImmediate(_depthMaterial);
             }
+            if (_frameRgb.IsCreated) _frameRgb.Dispose();
+            if (_frameDepthMm.IsCreated) _frameDepthMm.Dispose();
         }
 
         private void InitROS2()
         {
-            _ros2Unity = FindFirstObjectByType<ROS2UnityComponent>();
+            _ros2Unity = FindAnyObjectByType<ROS2UnityComponent>();
             if (_ros2Unity != null && _ros2Unity.Ok() && _node == null)
             {
                 _node = _ros2Unity.CreateNode("realsense_sim");
@@ -125,7 +134,8 @@ namespace RobotSim.Sensors
                 InitROS2();
             }
 
-            CaptureFromUnityCamera();
+            // Frames are rendered only to be published, so none without ROS 2 publishers.
+            if (_colorPub != null) CaptureFromUnityCamera();
         }
 
         private void CaptureFromUnityCamera()
@@ -134,8 +144,6 @@ namespace RobotSim.Sensors
             _cam.targetTexture = _rtColor;
             _cam.Render();
             _cam.targetTexture = null;
-            RenderTexture.active = _rtColor;
-            _texColor.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
 
             // Linear eye depth in meters for the same view and culling mask. It is drawn
             // outside the camera, so it does not depend on the render pipeline; 0 = no return.
@@ -144,39 +152,68 @@ namespace RobotSim.Sensors
                 _depthRenderer.CollectRenderers(_cam.cullingMask);
                 _depthRenderer.Render(_rtDepth, _depthMaterial, _cam.worldToCameraMatrix,
                     Matrix4x4.Perspective(_cam.fieldOfView, (float)width / height, _cam.nearClipPlane, _cam.farClipPlane));
-                RenderTexture.active = _rtDepth;
             }
             else
             {
                 RenderTexture.active = _rtDepth;
                 GL.Clear(true, true, Color.clear);
             }
+
+            // Both images are drawn before the first readback, so the CPU waits for the GPU once.
+            RenderTexture.active = _rtColor;
+            _texColor.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+            RenderTexture.active = _rtDepth;
             _texDepth.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
             RenderTexture.active = null;
 
-            NativeArray<byte> rawRgb = _texColor.GetRawTextureData<byte>();
-            NativeArray<float> rawDepthMeters = _texDepth.GetRawTextureData<float>();
-            int rowBytes = width * 3;
+            new ConvertFrameJob
+            {
+                Width = width,
+                Height = height,
+                SourceRgb = _texColor.GetRawTextureData<byte>(),
+                SourceMeters = _texDepth.GetRawTextureData<float>(),
+                Rgb = _frameRgb,
+                DepthMm = _frameDepthMm
+            }.Run();
 
             lock (_frameLock)
             {
-                for (int y = 0; y < height; y++)
-                {
-                    int srcRow = (height - 1 - y);
-                    NativeArray<byte>.Copy(rawRgb, srcRow * rowBytes, _baseRgb, y * rowBytes, rowBytes);
+                _frameRgb.CopyTo(_baseRgb);
+                _frameDepthMm.CopyTo(_baseDepthMm);
+                _haveFrame = true;
+            }
+        }
 
-                    int srcDepthOffset = srcRow * width;
-                    int dstDepthOffset = y * width;
-                    for (int x = 0; x < width; x++)
+        // Flips both images to ROS row order (top row first; Unity textures start at the bottom)
+        // and converts depth to 16UC1 millimeters. Burst-compiled: in the Editor's Mono this
+        // per-pixel loop took about 4 ms a frame.
+        [BurstCompile(CompileSynchronously = true)]
+        private struct ConvertFrameJob : IJob
+        {
+            public int Width;
+            public int Height;
+            [ReadOnly] public NativeArray<byte> SourceRgb;
+            [ReadOnly] public NativeArray<float> SourceMeters;
+            [WriteOnly] public NativeArray<byte> Rgb;
+            [WriteOnly] public NativeArray<ushort> DepthMm;
+
+            public void Execute()
+            {
+                int rowBytes = Width * 3;
+                for (int y = 0; y < Height; y++)
+                {
+                    int srcRow = Height - 1 - y;
+                    NativeArray<byte>.Copy(SourceRgb, srcRow * rowBytes, Rgb, y * rowBytes, rowBytes);
+
+                    int src = srcRow * Width;
+                    int dst = y * Width;
+                    for (int x = 0; x < Width; x++)
                     {
-                        float dMeters = rawDepthMeters[srcDepthOffset + x];
+                        float meters = SourceMeters[src + x];
                         ushort depthMm = 0;
-                        if (dMeters > 0.1f && dMeters < 20.0f)
-                        {
-                            int mm = Mathf.RoundToInt(dMeters * 1000.0f);
-                            depthMm = (ushort)Mathf.Clamp(mm, 0, 65535);
-                        }
-                        _baseDepthMm[dstDepthOffset + x] = depthMm;
+                        if (meters > 0.1f && meters < 20.0f)
+                            depthMm = (ushort)Mathf.Clamp(Mathf.RoundToInt(meters * 1000.0f), 0, 65535);
+                        DepthMm[dst + x] = depthMm;
                     }
                 }
             }
@@ -185,6 +222,7 @@ namespace RobotSim.Sensors
         private void OnBackgroundTick()
         {
             if (_colorPub == null || _depthPub == null || _infoPub == null || _colorInfoPub == null) return;
+            if (!_haveFrame) return;
 
             double simNow = LivoxMid360Sim.CurrentSimTimeSec;
             if (simNow <= 0.0)
@@ -204,13 +242,9 @@ namespace RobotSim.Sensors
             lock (_frameLock)
             {
                 Buffer.BlockCopy(_baseRgb, 0, _outRgb, 0, _baseRgb.Length);
-                for (int i = 0; i < _baseDepthMm.Length; i++)
-                {
-                    ushort mm = _baseDepthMm[i];
-                    int bIdx = i * 2;
-                    _outDepthBytes[bIdx] = (byte)(mm & 0xFF);
-                    _outDepthBytes[bIdx + 1] = (byte)((mm >> 8) & 0xFF);
-                }
+                // 16UC1 with Is_bigendian = 0: the ushort buffer's own bytes, as every Unity
+                // platform is little-endian.
+                Buffer.BlockCopy(_baseDepthMm, 0, _outDepthBytes, 0, _outDepthBytes.Length);
             }
 
             sensor_msgs.msg.Image colorMsg = new sensor_msgs.msg.Image();

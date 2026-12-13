@@ -190,7 +190,7 @@ namespace RobotSim.UI
 
         private static void EnsureEventSystem()
         {
-            if (FindFirstObjectByType<EventSystem>() != null) return;
+            if (FindAnyObjectByType<EventSystem>() != null) return;
             GameObject es = new GameObject("EventSystem");
             es.AddComponent<EventSystem>();
             es.AddComponent<StandaloneInputModule>();
@@ -198,15 +198,15 @@ namespace RobotSim.UI
 
         private void ResolveSceneReferences()
         {
-            _match = FindFirstObjectByType<Kourobo2027MatchManager>();
-            _demoDirector = FindFirstObjectByType<Kourobo2027DemoDirector>();
-            _dashboard = FindFirstObjectByType<Kourobo2027Dashboard>();
-            _ros2Unity = FindFirstObjectByType<ROS2UnityComponent>();
-            _allAis = FindObjectsByType<KouroboMatchRobotAI>(FindObjectsSortMode.None);
+            _match = FindAnyObjectByType<Kourobo2027MatchManager>();
+            _demoDirector = FindAnyObjectByType<Kourobo2027DemoDirector>();
+            _dashboard = FindAnyObjectByType<Kourobo2027Dashboard>();
+            _ros2Unity = FindAnyObjectByType<ROS2UnityComponent>();
+            _allAis = FindObjectsByType<KouroboMatchRobotAI>();
 
             Array.Sort(_allAis, (a, b) => string.CompareOrdinal(a.name, b.name));
 
-            foreach (var id in FindObjectsByType<KouroboRobotIdentity>(FindObjectsSortMode.None))
+            foreach (var id in FindObjectsByType<KouroboRobotIdentity>())
             {
                 if (id.isSelfRobot)
                 {

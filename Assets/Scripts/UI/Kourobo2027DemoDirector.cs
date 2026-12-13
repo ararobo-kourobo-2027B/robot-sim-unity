@@ -45,10 +45,10 @@ namespace RobotSim.UI
         private void Start()
         {
             if (spectatorCamera == null) spectatorCamera = Camera.main;
-            _match = FindFirstObjectByType<Kourobo2027MatchManager>();
-            _ais = FindObjectsByType<KouroboMatchRobotAI>(FindObjectsSortMode.None);
+            _match = FindAnyObjectByType<Kourobo2027MatchManager>();
+            _ais = FindObjectsByType<KouroboMatchRobotAI>();
 
-            foreach (var id in FindObjectsByType<KouroboRobotIdentity>(FindObjectsSortMode.None))
+            foreach (var id in FindObjectsByType<KouroboRobotIdentity>())
             {
                 if (id.isSelfRobot) _selfRobot = id;
             }

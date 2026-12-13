@@ -36,7 +36,6 @@ public class ROS2UnityComponent : MonoBehaviour
     private List<ROS2Node> nodes;
     private List<INode> ros2csNodes; // For performance in spinning
     private List<Action> executableActions;
-    private bool initialized = false;
     private bool unavailable = false;
     private bool quitting = false;
     private int interval = 2;  // Spinning / executor interval in ms
@@ -208,7 +207,6 @@ public class ROS2UnityComponent : MonoBehaviour
                     Name = "ROS2UnityExecutorThread"
                 };
                 publishThread.Start();
-                initialized = true;
             }
         }
     }
@@ -216,7 +214,8 @@ public class ROS2UnityComponent : MonoBehaviour
     void OnApplicationQuit()
     {
         quitting = true;
-        ros2forUnity.DestroyROS2ForUnity();
+        // Null when ROS 2 could not start (offline mode) or was never requested.
+        ros2forUnity?.DestroyROS2ForUnity();
     }
 }
 

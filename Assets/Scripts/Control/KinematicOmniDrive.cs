@@ -67,14 +67,29 @@ namespace RobotSim.Control
         }
 
         private static readonly object StateLock = new object();
-        private static MotionState _state = new MotionState(Vector3.zero, Quaternion.identity,
+        private static readonly MotionState AtRest = new MotionState(Vector3.zero, Quaternion.identity,
             Vector3.zero, Vector3.zero, 0f);
+        private static MotionState _state = AtRest;
 
         // ROS callbacks run off the main thread: copy one complete physical snapshot.
         public static MotionState GetMotionState()
         {
             lock (StateLock) return _state;
         }
+
+#if UNITY_EDITOR
+        // Statics outlive Play Mode. Without this, Edit Mode sensors that have no robot body
+        // (and the Editor checks that use them) would keep the last robot velocity.
+        [UnityEditor.InitializeOnLoadMethod]
+        private static void ClearStateOnReturnToEditMode()
+        {
+            UnityEditor.EditorApplication.playModeStateChanged += change =>
+            {
+                if (change == UnityEditor.PlayModeStateChange.EnteredEditMode)
+                    lock (StateLock) _state = AtRest;
+            };
+        }
+#endif
 
         public static Vector3 SharedRobotPosition => GetMotionState().Position;
         public static Quaternion SharedRobotRotation => GetMotionState().Rotation;
@@ -247,7 +262,7 @@ namespace RobotSim.Control
 
         private void Start()
         {
-            _ros2Unity = FindFirstObjectByType<ROS2UnityComponent>();
+            _ros2Unity = FindAnyObjectByType<ROS2UnityComponent>();
             InitROS2();
         }
 

@@ -107,15 +107,15 @@ namespace RobotSim.Rules
         public void RefreshSceneParticipants()
         {
             _robots.Clear();
-            _robots.AddRange(FindObjectsByType<KouroboRobotIdentity>(FindObjectsSortMode.None));
+            _robots.AddRange(FindObjectsByType<KouroboRobotIdentity>());
             _props.Clear();
-            _props.AddRange(FindObjectsByType<KouroboPropState>(FindObjectsSortMode.None));
+            _props.AddRange(FindObjectsByType<KouroboPropState>());
         }
 
         private void InitROS2()
         {
             if (_node != null) return;
-            _ros2Unity = FindFirstObjectByType<ROS2UnityComponent>();
+            _ros2Unity = FindAnyObjectByType<ROS2UnityComponent>();
             if (_ros2Unity != null && _ros2Unity.Ok())
             {
                 _node = _ros2Unity.CreateNode("kourobo2027_match_manager");

@@ -27,6 +27,7 @@
   - 品質レベルごとの URP アセットと Forward レンダラーは `Assets/URPDefaultResources/` にあります。色空間は Gamma のままです。
   - マテリアルは `Universal Render Pipeline/Lit` です。透明バケツは Alpha + Preserve Specular Lighting で、Built-in Standard の Transparent と同じ合成です。フィールド FBX のマテリアルは、URP が有効な状態で取り込むと Lit になります。
   - URP には `Camera.RenderWithShader` がないため、RealSense の深度と MID-360 の GPU 取得は `SensorDepthRenderer` がパイプラインに依存せず描画します。RealSense の RGB は URP のカメラ描画です。
+  - RealSense は ROS 2 のパブリッシャーがあるときだけ毎フレーム撮影します。画像の上下反転と深度の mm 変換は Burst のジョブで行います。深度シェーダーは `Assets/Resources/RealSense/` にあるため、ビルドにも含まれます。
 - **座標定義・静的PCDマップ生成ツール**:
   - `config/kourobo2027_map.json`: フィールド、山（山頂1.52m / 山小屋0.60m）、各ゾーン、木枠などの障害物、バケツ・ボール初期位置の座標定義。
   - `config/kourobo2027_static.pcd`: `gn10-pointcloud-localization` 用の静的3D点群マップ（195,052点）。

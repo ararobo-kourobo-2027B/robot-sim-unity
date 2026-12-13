@@ -151,7 +151,7 @@ namespace RobotSim.AI
 
         private void Start()
         {
-            _match = FindFirstObjectByType<Kourobo2027MatchManager>();
+            _match = FindAnyObjectByType<Kourobo2027MatchManager>();
             ResetAI();
         }
 
@@ -179,7 +179,7 @@ namespace RobotSim.AI
                 StatusSummary = "非常停止中";
                 return;
             }
-            if (_match == null) _match = FindFirstObjectByType<Kourobo2027MatchManager>();
+            if (_match == null) _match = FindAnyObjectByType<Kourobo2027MatchManager>();
             if (_match == null || _match.CurrentPhase != MatchPhase.Running)
             {
                 _drive.SetExternalCommand(Vector3.zero, 0f);
@@ -823,7 +823,7 @@ namespace RobotSim.AI
 
         private bool IsTagmateInsideExchangeZone()
         {
-            var all = FindObjectsByType<KouroboRobotIdentity>(FindObjectsSortMode.None);
+            var all = FindObjectsByType<KouroboRobotIdentity>();
             for (int i = 0; i < all.Length; i++)
             {
                 var r = all[i];
@@ -837,7 +837,7 @@ namespace RobotSim.AI
         private KouroboPropState FindOwnExchangeZoneBucket()
         {
             RosBounds2D exchange = _match.Config.GetExchangeZone(_identity.tagTeam);
-            var all = FindObjectsByType<KouroboPropState>(FindObjectsSortMode.None);
+            var all = FindObjectsByType<KouroboPropState>();
             for (int i = 0; i < all.Length; i++)
             {
                 var p = all[i];
@@ -949,7 +949,7 @@ namespace RobotSim.AI
             Vector2 desiredWorldRos = dist > 1e-4f ? delta.normalized * Mathf.Clamp(dist * 1.6f, 0.16f, 0.72f * SpeedScale) : Vector2.zero;
 
             // Repulsion from other robots to prevent deadlock
-            var others = FindObjectsByType<KouroboRobotIdentity>(FindObjectsSortMode.None);
+            var others = FindObjectsByType<KouroboRobotIdentity>();
             for (int i = 0; i < others.Length; i++)
             {
                 if (others[i] == null || others[i] == _identity) continue;
@@ -981,7 +981,7 @@ namespace RobotSim.AI
             float maxX = storage.max_x + 0.35f;
             float minY = storage.min_y - 0.25f;
             float maxY = storage.max_y + 0.25f;
-            var all = FindObjectsByType<KouroboPropState>(FindObjectsSortMode.None);
+            var all = FindObjectsByType<KouroboPropState>();
             KouroboPropState best = null;
             float bestDist = float.MaxValue;
 
@@ -1007,7 +1007,7 @@ namespace RobotSim.AI
         private KouroboPropState FindExchangeZoneProp(PropKind kind, bool partnerColorOnly)
         {
             RosBounds2D exchange = _match.Config.GetExchangeZone(_identity.tagTeam);
-            var all = FindObjectsByType<KouroboPropState>(FindObjectsSortMode.None);
+            var all = FindObjectsByType<KouroboPropState>();
             for (int i = 0; i < all.Length; i++)
             {
                 var p = all[i];

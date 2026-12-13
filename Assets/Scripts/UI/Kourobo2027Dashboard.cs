@@ -65,8 +65,8 @@ namespace RobotSim.UI
 
         private void Start()
         {
-            _match = FindFirstObjectByType<Kourobo2027MatchManager>();
-            _allAis = FindObjectsByType<KouroboMatchRobotAI>(FindObjectsSortMode.None);
+            _match = FindAnyObjectByType<Kourobo2027MatchManager>();
+            _allAis = FindObjectsByType<KouroboMatchRobotAI>();
             _spectatorCamera = Camera.main;
         }
 

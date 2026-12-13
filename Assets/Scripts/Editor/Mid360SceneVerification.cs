@@ -54,7 +54,7 @@ namespace RobotSim.Editor
             {
                 // Message constructors need ROS2's native-library search paths,
                 // including when this check is run before the first Play session.
-                var ros2 = UnityEngine.Object.FindFirstObjectByType<ROS2.ROS2UnityComponent>();
+                var ros2 = UnityEngine.Object.FindAnyObjectByType<ROS2.ROS2UnityComponent>();
                 if (ros2 == null || !ros2.Ok())
                     throw new InvalidOperationException("MID360 verification requires an initialized ROS2 manager.");
                 VerifyRawOutput();
@@ -256,6 +256,8 @@ namespace RobotSim.Editor
                     new[] { Vector3.right, Vector3.right, Vector3.right, Vector3.right });
                 type.GetField("_referenceRanges", flags).SetValue(sensor, new[] { 40f, 40f, 40f, 40f });
                 type.GetField("_totalRays", flags).SetValue(sensor, 4);
+                // The 0.1 s below is one 10 Hz scan of 20,000 points; the component default is 50 Hz.
+                type.GetField("pointCloudPublishRateHz", flags).SetValue(sensor, 10f);
                 var capture = type.GetMethod("CaptureTemporalInterval", flags);
                 capture.Invoke(sensor, new object[] { 10.0 });
                 for (int step = 1; step <= 10; step++)

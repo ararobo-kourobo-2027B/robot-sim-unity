@@ -132,7 +132,7 @@ namespace RobotSim.Control
         private void InitROS2()
         {
             if (!enableRosControl || _node != null) return;
-            _ros2Unity = FindFirstObjectByType<ROS2UnityComponent>();
+            _ros2Unity = FindAnyObjectByType<ROS2UnityComponent>();
             if (_ros2Unity != null && _ros2Unity.Ok())
             {
                 string nsPrefix = string.IsNullOrEmpty(rosNamespace) ? string.Empty : "/" + rosNamespace.Trim('/');
@@ -572,7 +572,7 @@ namespace RobotSim.Control
         private KouroboPropState FindNearestPropPlanar(PropKind kind, float maxXzDist, float maxYDiff, bool allowHeld = false)
         {
             Vector3 hand = GetHandWorldPosition();
-            var all = FindObjectsByType<KouroboPropState>(FindObjectsSortMode.None);
+            var all = FindObjectsByType<KouroboPropState>();
             KouroboPropState best = null;
             float bestScore = float.MaxValue;
 

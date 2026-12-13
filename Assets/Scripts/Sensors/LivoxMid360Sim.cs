@@ -292,7 +292,7 @@ namespace RobotSim.Sensors
 
         private void InitROS2()
         {
-            _ros2Unity = FindFirstObjectByType<ROS2UnityComponent>();
+            _ros2Unity = FindAnyObjectByType<ROS2UnityComponent>();
             if (_ros2Unity != null && _ros2Unity.Ok() && _node == null)
             {
                 _node = _ros2Unity.CreateNode("livox_mid360_sim");

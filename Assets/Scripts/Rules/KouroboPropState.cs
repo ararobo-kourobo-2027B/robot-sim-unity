@@ -179,7 +179,7 @@ namespace RobotSim.Rules
         {
             var result = new List<KouroboPropState>();
             if (kind != PropKind.Bucket || !IsUprightBucket()) return result;
-            var all = FindObjectsByType<KouroboPropState>(FindObjectsSortMode.None);
+            var all = FindObjectsByType<KouroboPropState>();
             for (int i = 0; i < all.Length; i++)
             {
                 var p = all[i];

@@ -96,7 +96,7 @@ namespace RobotSim.Sensors
             PollReadback();
             _surfaces.Clear();
             _seen.Clear();
-            foreach (var renderer in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+            foreach (var renderer in UnityEngine.Object.FindObjectsByType<Renderer>())
             {
                 if (!renderer.enabled || renderer.forceRenderingOff || !renderer.gameObject.activeInHierarchy ||
                     (_layerMask & (1 << renderer.gameObject.layer)) == 0) continue;
@@ -416,17 +416,21 @@ namespace RobotSim.Sensors
             while (_pending.Count > 0 && _pending.Peek().Request.done)
             {
                 Slot slot = _pending.Dequeue();
+                var callback = slot.Completed;
+                var fallback = slot.Fallback;
+                slot.Busy = false; slot.Completed = null; slot.Fallback = null;
+                // After Dispose nobody receives the result. Readbacks still pending when Play
+                // Mode exits fail, so neither replay them on the CPU nor report a GPU failure.
+                if (_disposed) continue;
                 Vector2[] result;
                 if (slot.Request.hasError)
                 {
                     UsingGpu = false;
                     FallbackWarning("GPU readback failed; replaying the saved mesh/pose snapshot");
-                    result = slot.Fallback();
+                    result = fallback();
                 }
                 else result = slot.Request.GetData<Vector2>().ToArray();
-                var callback = slot.Completed;
-                slot.Busy = false; slot.Completed = null; slot.Fallback = null;
-                if (!_disposed) callback(result);
+                callback(result);
             }
             for (int i = _retired.Count - 1; i >= 0; i--)
                 if (_retired[i].Fence.done)

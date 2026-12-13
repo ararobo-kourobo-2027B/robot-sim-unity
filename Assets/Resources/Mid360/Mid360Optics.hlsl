@@ -7,17 +7,25 @@ float TransparentReturnProbability(float transmission, float backscatter, float 
     float incidence, float distance, float referenceRange)
 {
     // Keep the range, probability and hash in sync with Mid360Surface.
-    if (transmission >= 1) return 0;
-    if (backscatter <= 0)
+    // One return statement: early returns made the compiler warn that the
+    // inlined result may be uninitialized.
+    float probability = 0;
+    if (transmission < 1)
     {
-        float incidenceFourth = incidence * incidence * incidence * incidence;
-        return (1 - transmission) * incidenceFourth * incidenceFourth;
+        if (backscatter <= 0)
+        {
+            float incidenceFourth = incidence * incidence * incidence * incidence;
+            probability = (1 - transmission) * incidenceFourth * incidenceFourth;
+        }
+        else
+        {
+            float rangeRatio = (referenceRange > 0 ? referenceRange : TenPercentRangeMeters) / max(distance, 1.0);
+            float signal = backscatter * min(reflectivity, 150) / 15 *
+                incidence * incidence * rangeRatio * rangeRatio;
+            probability = signal / (1 + signal);
+        }
     }
-
-    float rangeRatio = (referenceRange > 0 ? referenceRange : TenPercentRangeMeters) / max(distance, 1.0);
-    float signal = backscatter * min(reflectivity, 150) / 15 *
-        incidence * incidence * rangeRatio * rangeRatio;
-    return signal / (1 + signal);
+    return probability;
 }
 
 bool AcceptReturn(float probability, float3 direction, float phase)

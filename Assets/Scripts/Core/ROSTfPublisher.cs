@@ -87,7 +87,7 @@ namespace RobotSim.Core
         private void InitROS2()
         {
             if (_node != null) return;
-            _ros2Unity = FindFirstObjectByType<ROS2UnityComponent>();
+            _ros2Unity = FindAnyObjectByType<ROS2UnityComponent>();
             if (_ros2Unity != null && _ros2Unity.Ok())
             {
                 _node = _ros2Unity.CreateNode($"tf_pub_{gameObject.name.ToLowerInvariant().Replace(' ', '_')}");

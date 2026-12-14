@@ -1,2 +1,22 @@
 fileFormatVersion: 2
 guid: e19c96d0e81b505b5b5e34c615dbd198
+PluginImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  iconMap: {}
+  executionOrder: {}
+  defineConstraints: []
+  isPreloaded: 0
+  isOverridable: 0
+  isExplicitlyReferenced: 0
+  validateReferences: 1
+  platformData:
+  - first:
+      : Any
+    second:
+      enabled: 1
+      settings:
+        Exclude Android: 1
+  userData:
+  assetBundleName:
+  assetBundleVariant:

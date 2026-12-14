@@ -48,6 +48,11 @@
 
 ## 3. ROS 2 / `gn10-pointcloud-localization` との連携
 
+### ROS 2 プラグイン（Jazzy）
+`Assets/Ros2ForUnity` は [ta9ma12/ros2-for-unity](https://github.com/ta9ma12/ros2-for-unity) 1.4.0 の Jazzy standalone 版（Ubuntu 24.04・Windows 11）です。ROS 2 のライブラリを同梱しているので、Unity 側には ROS 2 のインストールも `source` も要りません。
+- Unity は ROS 2 を `source` していない環境（Unity Hub など）から起動します。`source` した端末から起動すると、standalone 版はエラーを出し、正しく動かないことがあります。
+- 通信相手の ROS 2 には Jazzy を使います（例：Ubuntu 24.04 の `/opt/ros/jazzy`）。
+
 ### ROS 2 トピック一覧
 | トピック | 型 | 方向 | 内容 |
 |---|---|---|---|
@@ -65,11 +70,11 @@
 | `/camera/camera/depth/image_rect_raw` | `sensor_msgs/msg/Image` | Pub | RealSense 深度画像 |
 | `/camera/camera/depth/camera_info` | `sensor_msgs/msg/CameraInfo` | Pub | RealSense 深度内部パラメータ |
 
-### 自己位置推定・経路計画の起動例（Ubuntu 22.04 / ROS 2 Humble）
+### 自己位置推定・経路計画の起動例（Ubuntu 24.04 / ROS 2 Jazzy）
 1. Unity と ROS 2 ターミナルの `ROS_DOMAIN_ID`（デフォルト `0`）を一致させた状態で、Unity で `Kourobo2027_SimScene.unity` を Play します。
 2. ROS 2 側で以下を実行すると、`gn10_pointcloud_localization`（`kourobo2027_static.pcd`）と `gn10_navigation`（進入禁止・境界回避マップ）が起動します。
    ```bash
-   source /opt/ros/humble/setup.bash
+   source /opt/ros/jazzy/setup.bash
    source ~/ros2_ws/install/setup.bash
    ros2 launch robot_bringup kourobo2027_sim.launch.py
    ```

@@ -35,7 +35,8 @@ internal class ROS2ForUnity
     public enum Platform
     {
         Windows,
-        Linux
+        Linux,
+        Android
     }
     
     public static Platform GetOS()
@@ -48,7 +49,11 @@ internal class ROS2ForUnity
         {
             return Platform.Windows;
         }
-        throw new System.NotSupportedException("Only Linux and Windows are supported");
+        else if (Application.platform == RuntimePlatform.Android)
+        {
+            return Platform.Android;
+        }
+        throw new System.NotSupportedException("Only Linux, Windows and Android are supported");
     }
 
     private static bool InEditor() {
@@ -63,8 +68,10 @@ internal class ROS2ForUnity
                 return "Linux";
             case Platform.Windows:
                 return "Windows";
+            case Platform.Android:
+                return "Android";
             default:
-                throw new System.NotSupportedException("Only Linux and Windows are supported");
+                throw new System.NotSupportedException("Only Linux, Windows and Android are supported");
         }
     }
     
@@ -203,7 +210,7 @@ internal class ROS2ForUnity
     /// </summary>
     private void CheckROSSupport(string ros2Codename)
     {
-        List<string> supportedVersions = new List<string>() { "foxy", "galactic", "humble", "rolling" };
+        List<string> supportedVersions = new List<string>() { "foxy", "galactic", "humble", "jazzy", "rolling" };
         var supportedVersionsString = String.Join(", ", supportedVersions);
         if (string.IsNullOrEmpty(ros2Codename))
         {
@@ -261,13 +268,32 @@ internal class ROS2ForUnity
         return doc.DocumentElement.SelectSingleNode(valuePath).InnerText;
     }
 
+    private static string LoadMetadataResource(string name)
+    {
+        TextAsset metadata = Resources.Load<TextAsset>(name);
+        if (metadata == null)
+        {
+            throw new System.IO.FileNotFoundException("Could not find metadata resource '" + name + "'.");
+        }
+        return metadata.text;
+    }
+
     private void LoadMetadata() 
     {
         char separator = Path.DirectorySeparatorChar;
         try
         {
-            ros2csMetadata.Load(GetPluginPath() + separator + "metadata_ros2cs.xml");
-            ros2ForUnityMetadata.Load(GetRos2ForUnityPath() + separator + "metadata_ros2_for_unity.xml");
+            if (GetOS() == Platform.Android)
+            {
+                // Files of the asset stay inside the APK, out of reach of file APIs, so the metadata comes from Resources
+                ros2csMetadata.LoadXml(LoadMetadataResource("metadata_ros2cs"));
+                ros2ForUnityMetadata.LoadXml(LoadMetadataResource("metadata_ros2_for_unity"));
+            }
+            else
+            {
+                ros2csMetadata.Load(GetPluginPath() + separator + "metadata_ros2cs.xml");
+                ros2ForUnityMetadata.Load(GetRos2ForUnityPath() + separator + "metadata_ros2_for_unity.xml");
+            }
         }
         catch (System.IO.FileNotFoundException)
         {
@@ -297,6 +323,10 @@ internal class ROS2ForUnity
         if (GetOS() == Platform.Windows) {
             // Windows version can run standalone, modifies PATH to ensure all plugins visibility
             SetEnvPathVariable();
+        } else if (GetOS() == Platform.Android) {
+            // Unity packs the native plugins into the APK, where the dynamic linker of the app
+            // finds them by file name
+            ROS2.GlobalVariables.absolutePath = "";
         } else {
             // For foxy, it is necessary to use modified version of librcpputils to resolve custom msgs packages.
             ROS2.GlobalVariables.absolutePath = GetPluginPath() + "/";

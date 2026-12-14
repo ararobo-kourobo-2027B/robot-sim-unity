@@ -44,8 +44,10 @@ namespace RobotSim.Core
         private void Start()
         {
             AutoDiscoverIfEmpty();
-            RefreshCachedTransforms();
+            // ROS 2 first: message types load their native libraries from the plugin
+            // folder that ROS2ForUnity sets up when it starts.
             InitROS2();
+            RefreshCachedTransforms();
         }
 
         private void OnDestroy()
@@ -108,7 +110,8 @@ namespace RobotSim.Core
 
         private void RefreshCachedTransforms()
         {
-            if (entries.Count == 0) return;
+            // Without a publisher (ROS 2 offline) there is nothing to send.
+            if (entries.Count == 0 || _tfPub == null) return;
 
             var list = new List<geometry_msgs.msg.TransformStamped>(entries.Count);
             foreach (var e in entries)

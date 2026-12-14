@@ -13,7 +13,11 @@
 // limitations under the License.
 
 #if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEditor;
 using UnityEditor.Build;
@@ -30,6 +34,11 @@ internal class PostInstall : IPostprocessBuildWithReport
     public int callbackOrder { get { return 0; } }
     public void OnPostprocessBuild(BuildReport report)
     {
+        // Android players read the metadata from Resources and Unity packs the plugins into the APK
+        if (report.summary.platform == BuildTarget.Android) {
+            return;
+        }
+
         var r2fuMetadataName = "metadata_ros2_for_unity.xml";
         var r2csMetadataName = "metadata_ros2cs.xml";
 
@@ -38,15 +47,34 @@ internal class PostInstall : IPostprocessBuildWithReport
         var r2csMeta = ROS2ForUnity.GetPluginPath() + "/" + r2csMetadataName;
         var outputDir = Directory.GetParent(report.summary.outputPath);
         var execFilename = Path.GetFileNameWithoutExtension(report.summary.outputPath);
-        FileUtil.CopyFileOrDirectory(
-            r2fuMeta, outputDir + "/" + execFilename + "_Data/" + r2fuMetadataName);
+        ReplaceFile(r2fuMeta, outputDir + "/" + execFilename + "_Data/" + r2fuMetadataName);
         if (EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneLinux64) {
-            FileUtil.CopyFileOrDirectory(
-                r2csMeta, outputDir + "/" + execFilename + "_Data/Plugins/" + r2csMetadataName);
+            ReplaceFile(r2csMeta, outputDir + "/" + execFilename + "_Data/Plugins/" + r2csMetadataName);
+
+            // Copy versioned libraries, which Unity skips unless they have import settings (.meta files).
+            // The packages of this repository come with import settings, so Unity has copied them already.
+            Regex soWithVersionReg = new Regex(@".*\.so(\.[0-9]+)+$");
+            var versionedLibs = new List<String>(Directory.GetFiles(ROS2ForUnity.GetPluginPath()))
+                                    .Where(path => soWithVersionReg.IsMatch(path))
+                                    .ToList();
+            foreach (var libPath in versionedLibs) {
+                var destination = outputDir + "/" + execFilename + "_Data/Plugins/" + Path.GetFileName(libPath);
+                if (!File.Exists(destination)) {
+                    FileUtil.CopyFileOrDirectory(libPath, destination);
+                }
+            }
         } else {
-            FileUtil.CopyFileOrDirectory(
-                r2csMeta, outputDir + "/" + execFilename + "_Data/Plugins/x86_64/" + r2csMetadataName);
+            ReplaceFile(r2csMeta, outputDir + "/" + execFilename + "_Data/Plugins/x86_64/" + r2csMetadataName);
         }
+    }
+
+    // FileUtil.CopyFileOrDirectory fails if the destination exists, e.g. from an earlier build
+    private static void ReplaceFile(string source, string destination)
+    {
+        if (File.Exists(destination)) {
+            FileUtil.DeleteFileOrDirectory(destination);
+        }
+        FileUtil.CopyFileOrDirectory(source, destination);
     }
 
 }

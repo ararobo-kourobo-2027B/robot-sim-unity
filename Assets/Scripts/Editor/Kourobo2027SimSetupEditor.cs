@@ -296,8 +296,17 @@ namespace RobotSim.Editor
                 mc.sharedMesh = mf.sharedMesh;
                 mc.convex = false;
             }
+            ApplyFieldPhysicsMaterials(fieldInstance);
             ConfigureFloorContacts(fieldRoot, floorGroup);
             return fieldInstance;
+        }
+
+        /// <summary>Gives every collider of the field FBX the physics material of what it is made of.</summary>
+        public static void ApplyFieldPhysicsMaterials(GameObject fieldInstance)
+        {
+            foreach (var mc in fieldInstance.GetComponentsInChildren<MeshCollider>(true))
+                mc.sharedMaterial = Kourobo2027PhysicsMaterials.Get(
+                    Kourobo2027PhysicsMaterials.FieldSurface(mc.transform, fieldInstance.transform));
         }
 
         private const string SolidFloorName = "FloorSolidCollider";
@@ -331,6 +340,7 @@ namespace RobotSim.Editor
             box.center = Vector3.zero;
             // Unity x = -ROS y, Unity z = ROS x
             box.size = new Vector3(fence.max_y - fence.min_y, SolidFloorThicknessM, fence.max_x - fence.min_x);
+            box.sharedMaterial = Kourobo2027PhysicsMaterials.Get(Kourobo2027PhysicsMaterials.Surface.Floor);
             floor.isStatic = true;
             return floor;
         }
@@ -368,6 +378,7 @@ namespace RobotSim.Editor
                         lug.transform.SetParent(bObj.transform, false);
                         lug.transform.localPosition = new Vector3(s * 0.140f, 0.235f, 0f);
                         lug.transform.localScale = new Vector3(0.014f, 0.022f, 0.026f);
+                        // 1 cm outside the rim wall: too small for a collider of its own.
                         UnityEngine.Object.DestroyImmediate(lug.GetComponent<BoxCollider>());
                         lug.GetComponent<Renderer>().sharedMaterial = rimMat;
                     }
@@ -392,14 +403,7 @@ namespace RobotSim.Editor
             {
                 Material ballMatRed = CreateMat("Mat_BallRed", new Color(0.92f, 0.18f, 0.18f), 0.1f, 0.65f);
                 Material ballMatBlue = CreateMat("Mat_BallBlue", new Color(0.16f, 0.38f, 0.94f), 0.1f, 0.65f);
-                PhysicsMaterial ballPhys = new PhysicsMaterial("FriendBall8")
-                {
-                    bounciness = 0.02f,
-                    dynamicFriction = 0.80f,
-                    staticFriction = 0.85f,
-                    frictionCombine = PhysicsMaterialCombine.Maximum,
-                    bounceCombine = PhysicsMaterialCombine.Minimum
-                };
+                PhysicsMaterial ballPhys = Kourobo2027PhysicsMaterials.Get(Kourobo2027PhysicsMaterials.Surface.Ball);
 
                 foreach (var bl in mapData.props.balls)
                 {
@@ -454,41 +458,56 @@ namespace RobotSim.Editor
             return disc;
         }
 
+        // bucket.obj: a 3 mm wall from r = 0.108 m at the floor to r = 0.137 m at the 0.255 m rim, so the bucket is a cone.
+        private const int BucketWallSegments = 12;
+        private const float BucketOuterBottomRadiusM = 0.108f;
+        private const float BucketOuterRimRadiusM = 0.137f;
+        private const float BucketWallThicknessM = 0.006f;
+        // Balls rest on the paper disc, whose top is 4.5 mm above the bucket's underside.
+        private const float BucketFloorTopM = 0.0045f;
+
+        /// <summary>
+        /// Hollow compound collider that follows bucket.obj: 12 flat wall boxes tilted to the cone, their outer faces on
+        /// the outer surface, from the floor to the rim, and a square plate inside the bottom ring that carries the balls.
+        /// Facet corners stand at most ~4 mm off the round surface.
+        /// </summary>
         private static void BuildHollowBucketColliders(GameObject bucketObj)
         {
             GameObject colRoot = new GameObject("HollowColliders");
             colRoot.transform.SetParent(bucketObj.transform, false);
 
-            PhysicsMaterial bucketPhys = new PhysicsMaterial("BucketInnerGrip")
-            {
-                bounciness = 0.0f,
-                dynamicFriction = 0.82f,
-                staticFriction = 0.88f,
-                frictionCombine = PhysicsMaterialCombine.Maximum,
-                bounceCombine = PhysicsMaterialCombine.Minimum
-            };
+            PhysicsMaterial bucketPhys = Kourobo2027PhysicsMaterials.Get(Kourobo2027PhysicsMaterials.Surface.Bucket);
 
-            // Thin bottom disk (top surface at y = 0.012m)
-            var bottom = colRoot.AddComponent<BoxCollider>();
-            bottom.center = new Vector3(0f, 0.006f, 0f);
-            bottom.size = new Vector3(0.23f, 0.012f, 0.23f);
-            bottom.sharedMaterial = bucketPhys;
-
-            // 16 radial side walls forming a 264mm-inner-diameter cylinder (effective rim y = 0.290m models rubber-ball rim grip)
-            const int segments = 16;
-            const float wallRadius = 0.136f;
-            for (int i = 0; i < segments; i++)
+            const float height = KouroboPropState.BucketHeightM;
+            const float thickness = BucketWallThicknessM;
+            float tilt = Mathf.Atan((BucketOuterRimRadiusM - BucketOuterBottomRadiusM) / height);
+            float midRadius = 0.5f * (BucketOuterBottomRadiusM + BucketOuterRimRadiusM);
+            // The box center is half a thickness inside the outer surface's mid-height point, along the wall normal.
+            float centerRadius = midRadius - 0.5f * thickness * Mathf.Cos(tilt);
+            float centerY = 0.5f * height + 0.5f * thickness * Mathf.Sin(tilt);
+            // Each flat spans the polygon side at mid height, plus 2 mm so that neighbours overlap below it.
+            float width = 2f * midRadius * Mathf.Tan(Mathf.PI / BucketWallSegments) + 0.002f;
+            var wallSize = new Vector3(width, height / Mathf.Cos(tilt), thickness);
+            for (int i = 0; i < BucketWallSegments; i++)
             {
-                float angleDeg = i * (360f / segments);
+                float angleDeg = i * (360f / BucketWallSegments);
                 float angleRad = angleDeg * Mathf.Deg2Rad;
                 GameObject wall = new GameObject($"Wall_{i:00}");
                 wall.transform.SetParent(colRoot.transform, false);
-                wall.transform.localPosition = new Vector3(Mathf.Sin(angleRad) * wallRadius, 0.148f, Mathf.Cos(angleRad) * wallRadius);
-                wall.transform.localRotation = Quaternion.Euler(0f, angleDeg, 0f);
+                wall.transform.localPosition = new Vector3(Mathf.Sin(angleRad) * centerRadius, centerY, Mathf.Cos(angleRad) * centerRadius);
+                wall.transform.localRotation = Quaternion.Euler(tilt * Mathf.Rad2Deg, angleDeg, 0f);
                 var bc = wall.AddComponent<BoxCollider>();
-                bc.size = new Vector3(0.058f, 0.284f, 0.008f);
+                bc.size = wallSize;
                 bc.sharedMaterial = bucketPhys;
             }
+
+            // Square bottom plate whose corners stay inside the walls' inner ring at the floor (r = 0.102 m).
+            float innerFloorRadius = BucketOuterBottomRadiusM - thickness / Mathf.Cos(tilt);
+            float plateSide = Mathf.Sqrt(2f) * innerFloorRadius - 0.002f;
+            var bottom = colRoot.AddComponent<BoxCollider>();
+            bottom.center = new Vector3(0f, 0.5f * BucketFloorTopM, 0f);
+            bottom.size = new Vector3(plateSide, BucketFloorTopM, plateSide);
+            bottom.sharedMaterial = bucketPhys;
         }
 
         private static GameObject BuildRobot(string name, string displayName, TagTeam tag, FieldSide side,
@@ -504,9 +523,7 @@ namespace RobotSim.Editor
             rb.angularDamping = 1.0f;
             rb.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
 
-            BoxCollider robotCol = robotObj.AddComponent<BoxCollider>();
-            robotCol.size = new Vector3(0.64f, 0.42f, 0.64f);
-            robotCol.center = new Vector3(0f, 0.22f, 0f);
+            ConfigureRobotBodyColliders(robotObj);
 
             // Chassis visual (within 700mm cube start footprint)
             GameObject chassis = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -532,7 +549,6 @@ namespace RobotSim.Editor
             mast.transform.SetParent(robotObj.transform, false);
             mast.transform.localPosition = new Vector3(0f, 0.35f, -0.05f);
             mast.transform.localScale = new Vector3(0.10f, 0.66f, 0.10f);
-            UnityEngine.Object.DestroyImmediate(mast.GetComponent<BoxCollider>());
             mast.GetComponent<Renderer>().sharedMaterial = CreateMat("Mat_Mast", new Color(0.32f, 0.34f, 0.38f), 0.6f, 0.6f);
 
             // Telescoping inner elevator mast (extends smoothly up to 1.7m when lifting to Summit)
@@ -541,7 +557,6 @@ namespace RobotSim.Editor
             teleMast.transform.SetParent(robotObj.transform, false);
             teleMast.transform.localPosition = new Vector3(0f, 0.42f, 0.01f);
             teleMast.transform.localScale = new Vector3(0.065f, 0.44f, 0.065f);
-            UnityEngine.Object.DestroyImmediate(teleMast.GetComponent<BoxCollider>());
             teleMast.GetComponent<Renderer>().sharedMaterial = CreateMat("Mat_TeleMast", new Color(0.70f, 0.74f, 0.80f), 0.75f, 0.75f);
 
             // Status LED beacon (Rule IV-2-8)
@@ -550,7 +565,6 @@ namespace RobotSim.Editor
             ledObj.transform.SetParent(robotObj.transform, false);
             ledObj.transform.localPosition = new Vector3(0f, 0.68f, -0.05f);
             ledObj.transform.localScale = new Vector3(0.06f, 0.06f, 0.06f);
-            UnityEngine.Object.DestroyImmediate(ledObj.GetComponent<SphereCollider>());
             Renderer ledRenderer = ledObj.GetComponent<Renderer>();
             ledRenderer.sharedMaterial = CreateMat($"Mat_{name}_LED", new Color(0.1f, 0.95f, 0.25f), 0f, 0.8f);
 
@@ -659,7 +673,9 @@ namespace RobotSim.Editor
                 // Place housing below the optical origin (y=0) so Mid-360 rays (-7..+52 deg) are never self-occluded
                 lidarVisual.transform.localPosition = new Vector3(0f, -0.055f, 0f);
                 lidarVisual.transform.localScale = new Vector3(0.058f, 0.020f, 0.058f);
+                // A capsule this flat becomes a sphere taller than the housing; a box keeps its 40 mm height.
                 UnityEngine.Object.DestroyImmediate(lidarVisual.GetComponent<CapsuleCollider>());
+                lidarVisual.AddComponent<BoxCollider>();
                 lidarVisual.GetComponent<Renderer>().sharedMaterial = CreateMat("Mat_Mid360", new Color(0.15f, 0.15f, 0.17f), 0.5f, 0.7f);
 
                 // RealSense D435i
@@ -678,7 +694,59 @@ namespace RobotSim.Editor
                 robotObj.AddComponent<ROSTfPublisher>();
             }
 
+            AssignRobotPhysicsMaterials(robotObj);
             return robotObj;
+        }
+
+        private const string WheelContactName = "OmniWheelContact";
+        // The chassis box spans 0.01-0.43 m above the robot origin; its bottom 40 mm are the wheels.
+        private const float RobotBodyBottomM = 0.01f;
+        private const float RobotBodyTopM = 0.43f;
+        private const float RobotBodyWidthM = 0.64f;
+        private const float WheelContactHeightM = 0.04f;
+        private const float WheelContactInsetM = 0.005f;
+
+        /// <summary>
+        /// Collision shapes of the robot body. The root box covers the chassis and the front indicator; the parts that
+        /// stick out of it keep their primitive's own collider (mast, telescoping mast, LED, arm slide, MID-360). The clamp
+        /// jaws have none: grabbing is kinematic, and the AI moves with the open jaws around buckets it just put down.
+        /// Below the box, OmniWheelContact stands for the wheels: the bottom 40 mm, 5 mm inside the box on every side so
+        /// that only the floor touches it. It alone gets the drive's rolling friction; the box gets the frame's friction.
+        /// Together they fill the 0.64 x 0.42 x 0.64 m of the former single box.
+        /// </summary>
+        public static void ConfigureRobotBodyColliders(GameObject robotObj)
+        {
+            BoxCollider body = robotObj.GetComponent<BoxCollider>();
+            if (body == null) body = robotObj.AddComponent<BoxCollider>();
+            float bodyBottom = RobotBodyBottomM + WheelContactHeightM;
+            body.size = new Vector3(RobotBodyWidthM, RobotBodyTopM - bodyBottom, RobotBodyWidthM);
+            body.center = new Vector3(0f, 0.5f * (RobotBodyTopM + bodyBottom), 0f);
+
+            Transform existing = robotObj.transform.Find(WheelContactName);
+            GameObject wheels = existing != null ? existing.gameObject : new GameObject(WheelContactName);
+            wheels.transform.SetParent(robotObj.transform, false);
+            wheels.transform.SetAsFirstSibling();
+            wheels.transform.localPosition = Vector3.zero;
+            wheels.transform.localRotation = Quaternion.identity;
+            wheels.transform.localScale = Vector3.one;
+            BoxCollider wheelCol = wheels.GetComponent<BoxCollider>();
+            if (wheelCol == null) wheelCol = wheels.AddComponent<BoxCollider>();
+            float wheelWidth = RobotBodyWidthM - 2f * WheelContactInsetM;
+            wheelCol.size = new Vector3(wheelWidth, WheelContactHeightM, wheelWidth);
+            wheelCol.center = new Vector3(0f, RobotBodyBottomM + 0.5f * WheelContactHeightM, 0f);
+            // KinematicOmniDrive gives a material-less collider its rolling friction at Awake.
+            wheelCol.sharedMaterial = null;
+        }
+
+        /// <summary>Gives every robot collider but the wheel contact the robot frame's physics material.</summary>
+        public static void AssignRobotPhysicsMaterials(GameObject robotObj)
+        {
+            PhysicsMaterial frame = Kourobo2027PhysicsMaterials.Get(Kourobo2027PhysicsMaterials.Surface.Robot);
+            foreach (var col in robotObj.GetComponentsInChildren<Collider>(true))
+            {
+                if (col.transform.parent == robotObj.transform && col.name == WheelContactName) continue;
+                col.sharedMaterial = frame;
+            }
         }
     }
 }

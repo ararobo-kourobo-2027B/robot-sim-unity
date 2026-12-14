@@ -38,7 +38,9 @@ namespace RobotSim.Rules
         public FieldSide originSide = FieldSide.Left;
 
         [Header("Initial Spawn")]
+        [Tooltip("Taken from the prop's pose in the scene when Play Mode starts: move the prop itself to change it.")]
         [SerializeField] private Vector3 initialUnityPos;
+        [Tooltip("Taken from the prop's pose in the scene when Play Mode starts: rotate the prop itself to change it.")]
         [SerializeField] private Quaternion initialUnityRot = Quaternion.identity;
 
         public bool EnteredOwnExchangeZone { get; private set; }
@@ -90,11 +92,10 @@ namespace RobotSim.Rules
         private void Awake()
         {
             _rb = GetComponent<Rigidbody>();
-            if (initialUnityPos == Vector3.zero && transform.position != Vector3.zero)
-            {
-                initialUnityPos = transform.position;
-                initialUnityRot = transform.rotation;
-            }
+            // The pose in the scene is where the prop starts, and where match resets put it back: a prop moved or
+            // lifted in the Editor falls from there, instead of jumping back to where the scene builder left it.
+            initialUnityPos = transform.position;
+            initialUnityRot = transform.rotation;
             ResetState(initialUnityPos, initialUnityRot);
         }
 
@@ -192,6 +193,9 @@ namespace RobotSim.Rules
                 LastHolderSide = robotSide;
                 LastHolderRobot = robot;
                 RegisterRobotTouch(robotTag, robotSide);
+                // The holder ignores collisions with a held object, so a touch from before the grab never gets its
+                // OnCollisionExit. Forget it: after the release, physics reports a touch that still exists anew.
+                if (robot != null) _touchingRobots.Remove(robot);
             }
             else if (wasHeld)
             {

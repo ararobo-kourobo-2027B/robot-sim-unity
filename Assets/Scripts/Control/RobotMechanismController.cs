@@ -19,12 +19,13 @@ namespace RobotSim.Control
             public Vector3 LocalOffset;
         }
 
-        // V-cradle pre-seated stack slots for 200mm rubber balls inside a PO-24A bucket (264mm inner dia x 290mm effective rim).
-        // Slot 0 & Slot 1 are already seated against opposing inner walls (dist = 0.2006m > 0.200m) with zero inverted-pendulum roll-out.
+        // Rest poses of 200 mm balls in the bucket collider (a cone from r = 0.108 m at the floor to r = 0.137 m at the
+        // 0.255 m rim, balls resting on the paper disc at y = 0.0045 m). Slot 0 sits on the bottom against one wall; slot 1
+        // rests on slot 0 (0.2001 m apart) and on the opposite rim edge. Each keeps about 1 mm of clearance.
         public static readonly Vector3[] BucketBallSlotOffsets =
         {
-            new Vector3(-0.029f, 0.112f, 0.000f),
-            new Vector3( 0.029f, 0.304f, 0.000f),
+            new Vector3(-0.012f, 0.1055f, 0.000f),
+            new Vector3( 0.039f, 0.299f, 0.000f),
             new Vector3( 0.000f, 0.505f, 0.000f),
             new Vector3( 0.000f, 0.706f, 0.000f)
         };

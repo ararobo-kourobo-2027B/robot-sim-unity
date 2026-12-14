@@ -343,11 +343,10 @@ namespace RobotSim.Editor
 
             if (bucketAsset != null && mapData.props.buckets != null)
             {
-                // Semi-transparent polycarbonate buckets so 2 balls nested inside are clearly visible
-                Material bucketMatRed = CreateTransparentMat("Mat_BucketRedClear", new Color(0.96f, 0.72f, 0.72f, 0.36f), 0.88f);
-                Material bucketMatBlue = CreateTransparentMat("Mat_BucketBlueClear", new Color(0.72f, 0.80f, 0.98f, 0.36f), 0.88f);
-                Material tapeRed = CreateMat("Mat_TapeRed", new Color(0.92f, 0.14f, 0.14f), 0.05f, 0.45f);
-                Material tapeBlue = CreateMat("Mat_TapeBlue", new Color(0.14f, 0.34f, 0.94f), 0.05f, 0.45f);
+                // Clear polycarbonate PO-24A buckets: the team color is the colored paper disc inside the bottom (rulebook ver2, VI)
+                Material bucketMat = CreateTransparentMat("Mat_BucketClear", new Color(0.90f, 0.92f, 0.95f, 0.32f), 0.88f);
+                Material paperRed = CreateMat("Mat_PaperRed", new Color(0.92f, 0.14f, 0.14f), 0f, 0.12f);
+                Material paperBlue = CreateMat("Mat_PaperBlue", new Color(0.14f, 0.34f, 0.94f), 0f, 0.12f);
                 Material rimMat = CreateMat("Mat_BucketRim", new Color(0.84f, 0.86f, 0.90f), 0.65f, 0.75f);
 
                 foreach (var b in mapData.props.buckets)
@@ -358,16 +357,8 @@ namespace RobotSim.Editor
                     Vector3 spawnPos = new Vector3(b.unity[0], b.unity[1] + 0.002f, b.unity[2]);
                     bObj.transform.position = spawnPos;
                     bool redBucket = IsRedTeam(b.tag, b.side);
-                    AssignMaterialRecursive(bObj, redBucket ? bucketMatRed : bucketMatBlue);
-
-                    // Team identification tape ring (Rule V: team color tape for RGB recognition)
-                    GameObject tape = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                    tape.name = "TeamTape";
-                    tape.transform.SetParent(bObj.transform, false);
-                    tape.transform.localPosition = new Vector3(0f, 0.036f, 0f);
-                    tape.transform.localScale = new Vector3(0.246f, 0.016f, 0.246f);
-                    UnityEngine.Object.DestroyImmediate(tape.GetComponent<CapsuleCollider>());
-                    tape.GetComponent<Renderer>().sharedMaterial = redBucket ? tapeRed : tapeBlue;
+                    AssignMaterialRecursive(bObj, bucketMat);
+                    AddTeamDisc(bObj, redBucket ? paperRed : paperBlue);
 
                     // Subtle metallic handle lugs on rim sides for realistic PO-24A silhouette
                     for (int s = -1; s <= 1; s += 2)
@@ -443,6 +434,24 @@ namespace RobotSim.Editor
             return Kourobo2027RuleConfig.GetTeamColor(
                 tag == "tag1" ? TagTeam.Tag1 : TagTeam.Tag2,
                 side == "left" ? FieldSide.Left : FieldSide.Right) == TeamColor.Red;
+        }
+
+        /// <summary>
+        /// Team color paper disc cut to fit the bottom and laid inside the bucket (rulebook ver2, VI). The bucket mesh's
+        /// inner bottom is at y = 0.003 m with a 0.105 m radius; the disc is 1 mm thick. It has no collider.
+        /// </summary>
+        public static GameObject AddTeamDisc(GameObject bucketObj, Material paper)
+        {
+            GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            disc.name = "TeamDisc";
+            disc.transform.SetParent(bucketObj.transform, false);
+            disc.transform.localPosition = new Vector3(0f, 0.004f, 0f);
+            disc.transform.localScale = new Vector3(0.206f, 0.0005f, 0.206f);
+            UnityEngine.Object.DestroyImmediate(disc.GetComponent<CapsuleCollider>());
+            var r = disc.GetComponent<Renderer>();
+            r.sharedMaterial = paper;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return disc;
         }
 
         private static void BuildHollowBucketColliders(GameObject bucketObj)

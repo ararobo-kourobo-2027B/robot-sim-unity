@@ -83,7 +83,7 @@ namespace RobotSim.Rules
 
     /// <summary>
     /// Rulebook constants and zone definitions loaded from config/kourobo2027_map.json.
-    /// The fallback values are the official field drawing ver1 (2026-11-16) in the ROS map frame.
+    /// The fallback values are the official field drawing ver2 (2026-12-13; same dimensions as ver1) in the ROS map frame.
     /// </summary>
     public sealed class Kourobo2027RuleConfig
     {
@@ -100,14 +100,25 @@ namespace RobotSim.Rules
         // The 1000 mm huts sit at |x| 0.648..1.648; the bounds include the summit footprint.
         public RosBounds2D HutBounds = new RosBounds2D { min_x = -1.648f, max_x = 1.648f, min_y = -0.425f, max_y = 0.425f };
         public float HutHeightM = 0.600f;
-        // Mt. Fuji (summit, huts and trailheads) and its airspace are shared by both tags (II-1).
+        // The summit is two levels of 648x425x760 desks: the lower desk top (760 mm) is not a scoring surface and
+        // robots must not go under it (ver2 III-2 *4, III-6-1 k).
+        public float LowerDeskTopM = 0.760f;
+        // Mt. Fuji (summit, huts and trailheads). It has no front-back boundary between the tags (II-1, II-6), but
+        // its left-right halves are split at the desk seam x = 0 (ver2).
         public RosBounds2D MountainSharedBounds = new RosBounds2D { min_x = -2.86f, max_x = 2.86f, min_y = -0.425f, max_y = 0.425f };
 
-        // No-entry zones (1116x410) inside the 90 mm timber frames; only touching their floor is a foul (II-7).
+        // No-entry zones (1116x410) inside the 90 mm timber frames (II-7). Robots may enter only the airspace of the
+        // own team's part of the own tag's zone, frame included; touching the floor, or the top or inner face of the
+        // frame, is a forced retry.
         public RosBounds2D NoEntryTag1 = new RosBounds2D { min_x = -0.558f, max_x = 0.558f, min_y = -0.835f, max_y = -0.425f };
         public RosBounds2D NoEntryTag2 = new RosBounds2D { min_x = -0.558f, max_x = 0.558f, min_y = 0.425f, max_y = 0.835f };
         public RosBounds2D NoEntryFrameTag1 = new RosBounds2D { min_x = -0.648f, max_x = 0.648f, min_y = -0.925f, max_y = -0.425f };
         public RosBounds2D NoEntryFrameTag2 = new RosBounds2D { min_x = -0.648f, max_x = 0.648f, min_y = 0.425f, max_y = 0.925f };
+        // 90 mm timber on the tagmate boundary between the frame and the exchange zone (II-1). Its own-side face may be
+        // touched and its airspace entered; its top and the tagmate-side face may not.
+        public RosBounds2D DividerTag1 = new RosBounds2D { min_x = -0.045f, max_x = 0.045f, min_y = -2.10f, max_y = -0.925f };
+        public RosBounds2D DividerTag2 = new RosBounds2D { min_x = -0.045f, max_x = 0.045f, min_y = 0.925f, max_y = 2.10f };
+        public float TimberHeightM = 0.090f;
 
         public RosBounds2D ExchangeTag1 = new RosBounds2D { min_x = -0.45f, max_x = 0.45f, min_y = -3.30f, max_y = -2.10f };
         public RosBounds2D ExchangeTag2 = new RosBounds2D { min_x = -0.45f, max_x = 0.45f, min_y = 2.10f, max_y = 3.30f };
@@ -202,6 +213,10 @@ namespace RobotSim.Rules
                         if (o == null || !o.bounds_ros.IsValid) continue;
                         if (o.id == "no_entry_frame_tag1") cfg.NoEntryFrameTag1 = o.bounds_ros;
                         else if (o.id == "no_entry_frame_tag2") cfg.NoEntryFrameTag2 = o.bounds_ros;
+                        else if (o.id == "center_divider_tag1") cfg.DividerTag1 = o.bounds_ros;
+                        else if (o.id == "center_divider_tag2") cfg.DividerTag2 = o.bounds_ros;
+                        else continue;
+                        if (o.height_m > 0f) cfg.TimberHeightM = o.height_m;
                     }
                 }
 
@@ -282,6 +297,60 @@ namespace RobotSim.Rules
         public RosBounds2D GetNoEntryZone(TagTeam tag) => tag == TagTeam.Tag1 ? NoEntryTag1 : NoEntryTag2;
 
         public RosBounds2D GetNoEntryFrame(TagTeam tag) => tag == TagTeam.Tag1 ? NoEntryFrameTag1 : NoEntryFrameTag2;
+
+        public RosBounds2D GetDivider(TagTeam tag) => tag == TagTeam.Tag1 ? DividerTag1 : DividerTag2;
+
+        /// <summary>The team's half of the field, split at x = 0 (the desk seam on Mt. Fuji).</summary>
+        public static FieldSide SideOfX(float rosX) => rosX <= 0f ? FieldSide.Left : FieldSide.Right;
+
+        private List<RosBounds2D> _timberFootprints;
+
+        /// <summary>
+        /// Footprints of the 90 mm timbers of both tags: the tagmate-boundary timbers and the three sides of each
+        /// no-entry frame (the frame is open toward the summit). All are <see cref="TimberHeightM"/> high.
+        /// </summary>
+        public IReadOnlyList<RosBounds2D> TimberFootprints => _timberFootprints ??= BuildTimberFootprints();
+
+        private List<RosBounds2D> BuildTimberFootprints()
+        {
+            var list = new List<RosBounds2D>(8);
+            foreach (TagTeam tag in new[] { TagTeam.Tag1, TagTeam.Tag2 })
+            {
+                RosBounds2D outer = GetNoEntryFrame(tag);
+                RosBounds2D inner = GetNoEntryZone(tag);
+                list.Add(GetDivider(tag));
+                if (tag == TagTeam.Tag1)
+                {
+                    list.Add(new RosBounds2D { min_x = outer.min_x, max_x = outer.max_x, min_y = outer.min_y, max_y = inner.min_y });
+                    list.Add(new RosBounds2D { min_x = outer.min_x, max_x = inner.min_x, min_y = inner.min_y, max_y = outer.max_y });
+                    list.Add(new RosBounds2D { min_x = inner.max_x, max_x = outer.max_x, min_y = inner.min_y, max_y = outer.max_y });
+                }
+                else
+                {
+                    list.Add(new RosBounds2D { min_x = outer.min_x, max_x = outer.max_x, min_y = inner.max_y, max_y = outer.max_y });
+                    list.Add(new RosBounds2D { min_x = outer.min_x, max_x = inner.min_x, min_y = outer.min_y, max_y = inner.max_y });
+                    list.Add(new RosBounds2D { min_x = inner.max_x, max_x = outer.max_x, min_y = outer.min_y, max_y = inner.max_y });
+                }
+            }
+            return list;
+        }
+
+        /// <summary>The 1000 mm hut box on one side of the summit (its top is a scoring surface; the summit is not).</summary>
+        public RosBounds2D GetHutBox(FieldSide side)
+        {
+            return side == FieldSide.Left
+                ? new RosBounds2D { min_x = HutBounds.min_x, max_x = SummitBounds.min_x, min_y = HutBounds.min_y, max_y = HutBounds.max_y }
+                : new RosBounds2D { min_x = SummitBounds.max_x, max_x = HutBounds.max_x, min_y = HutBounds.min_y, max_y = HutBounds.max_y };
+        }
+
+        /// <summary>
+        /// The whole trailhead floor on one side of Mt. Fuji. Since ver2 there is no front-back boundary on Mt. Fuji,
+        /// so a team may place on both tags' halves of its side.
+        /// </summary>
+        public RosBounds2D GetTrailheadFloor(FieldSide side)
+        {
+            return GetTrailheadZone(TagTeam.Tag1, side).Union(GetTrailheadZone(TagTeam.Tag2, side));
+        }
 
         public static TeamColor GetTeamColor(TagTeam tag, FieldSide side)
         {

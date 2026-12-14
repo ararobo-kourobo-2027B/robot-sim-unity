@@ -1,7 +1,7 @@
 {
   "meta": {
     "competition": "Kourobo 2027 - Mt. Fuji Climbing (富士登山)",
-    "source": "競技フィールド図面 ver1 (2026-11-16), ルールブック ver1 (2026-11-18); props from field.stl",
+    "source": "競技フィールド図面 ver2 (2026-12-13), ルールブック ver2 (2026-12-13); props from field.stl",
     "ros_frame": "map (REP-103: X-right/east, Y-tag1_to_tag2, Z-up, units: m)",
     "unity_conversion": "unity = (-ros_y, ros_z, ros_x)",
     "stl_origin_offset_mm": [
@@ -30,7 +30,7 @@
     }
   },
   "mountain": {
-    "description": "Mt. Fuji: summit, huts and trailheads. It and its airspace are shared by both tags (II-1); objects count only on the own team's side (II-6).",
+    "description": "Mt. Fuji: summit, huts and trailheads. Both tags may enter it and its airspace, with no front-back boundary (II-1, II-6). The desk seam x = 0 splits it into the two teams' halves; robots must not cross it, and objects count only on the own team's half.",
     "shared_bounds_ros": {
       "min_x": -2.86,
       "max_x": 2.86,
@@ -69,7 +69,7 @@
       {
         "id": "no_entry_tag1",
         "tag": "tag1",
-        "description": "No-entry zone 1116x410 in front of the summit, inside the timber frame. Touching its floor is a forced retry; its airspace is allowed (II-7).",
+        "description": "No-entry zone 1116x410 in front of the summit, inside the timber frame. Touching its floor is a forced retry; only the own team's half of the own tag's zone may be entered from above (II-7).",
         "bounds_ros": {
           "min_x": -0.558,
           "max_x": 0.558,
@@ -80,7 +80,7 @@
       {
         "id": "no_entry_tag2",
         "tag": "tag2",
-        "description": "No-entry zone 1116x410 in front of the summit, inside the timber frame. Touching its floor is a forced retry; its airspace is allowed (II-7).",
+        "description": "No-entry zone 1116x410 in front of the summit, inside the timber frame. Touching its floor is a forced retry; only the own team's half of the own tag's zone may be entered from above (II-7).",
         "bounds_ros": {
           "min_x": -0.558,
           "max_x": 0.558,
@@ -93,7 +93,7 @@
       {
         "id": "exchange_tag1",
         "tag": "tag1",
-        "description": "Object exchange zone 900x1200 on the tagmate boundary at the fence (II-4).",
+        "description": "Object exchange zone 900x1200 on the tagmate boundary at the fence; it has no tagmate boundary inside (II-4).",
         "bounds_ros": {
           "min_x": -0.45,
           "max_x": 0.45,
@@ -104,7 +104,7 @@
       {
         "id": "exchange_tag2",
         "tag": "tag2",
-        "description": "Object exchange zone 900x1200 on the tagmate boundary at the fence (II-4).",
+        "description": "Object exchange zone 900x1200 on the tagmate boundary at the fence; it has no tagmate boundary inside (II-4).",
         "bounds_ros": {
           "min_x": -0.45,
           "max_x": 0.45,
@@ -118,7 +118,7 @@
         "id": "trailhead_tag1_left",
         "tag": "tag1",
         "side": "left",
-        "description": "Own team's side of the trailhead floor (x1).",
+        "description": "Trailhead floor on this tag's half of the side (x1). Mt. Fuji has no front-back boundary, so a team also scores on the other tag's half (II-6).",
         "bounds_ros": {
           "min_x": -2.86,
           "max_x": -1.648,
@@ -130,7 +130,7 @@
         "id": "trailhead_tag1_right",
         "tag": "tag1",
         "side": "right",
-        "description": "Own team's side of the trailhead floor (x1).",
+        "description": "Trailhead floor on this tag's half of the side (x1). Mt. Fuji has no front-back boundary, so a team also scores on the other tag's half (II-6).",
         "bounds_ros": {
           "min_x": 1.648,
           "max_x": 2.86,
@@ -142,7 +142,7 @@
         "id": "trailhead_tag2_left",
         "tag": "tag2",
         "side": "left",
-        "description": "Own team's side of the trailhead floor (x1).",
+        "description": "Trailhead floor on this tag's half of the side (x1). Mt. Fuji has no front-back boundary, so a team also scores on the other tag's half (II-6).",
         "bounds_ros": {
           "min_x": -2.86,
           "max_x": -1.648,
@@ -154,7 +154,7 @@
         "id": "trailhead_tag2_right",
         "tag": "tag2",
         "side": "right",
-        "description": "Own team's side of the trailhead floor (x1).",
+        "description": "Trailhead floor on this tag's half of the side (x1). Mt. Fuji has no front-back boundary, so a team also scores on the other tag's half (II-6).",
         "bounds_ros": {
           "min_x": 1.648,
           "max_x": 2.86,
@@ -168,7 +168,7 @@
         "id": "storage_tag1_left",
         "tag": "tag1",
         "side": "left",
-        "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it (II-5).",
+        "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it, and nothing is replenished (II-5).",
         "bounds_ros": {
           "min_x": -3.25,
           "max_x": -2.9,
@@ -180,7 +180,7 @@
         "id": "storage_tag1_right",
         "tag": "tag1",
         "side": "right",
-        "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it (II-5).",
+        "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it, and nothing is replenished (II-5).",
         "bounds_ros": {
           "min_x": 2.9,
           "max_x": 3.25,
@@ -192,7 +192,7 @@
         "id": "storage_tag2_left",
         "tag": "tag2",
         "side": "left",
-        "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it (II-5).",
+        "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it, and nothing is replenished (II-5).",
         "bounds_ros": {
           "min_x": -3.25,
           "max_x": -2.9,
@@ -204,7 +204,7 @@
         "id": "storage_tag2_right",
         "tag": "tag2",
         "side": "right",
-        "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it (II-5).",
+        "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it, and nothing is replenished (II-5).",
         "bounds_ros": {
           "min_x": 2.9,
           "max_x": 3.25,
@@ -338,7 +338,7 @@
     {
       "id": "no_entry_frame_tag1",
       "tag": "tag1",
-      "description": "90 mm timber frame (H90) around the no-entry zone, open toward the summit.",
+      "description": "90 mm timber frame (H90) around the no-entry zone, open toward the summit. Robots may touch its outer face but not its top or inner face; objects must not touch its top (II-7).",
       "bounds_ros": {
         "min_x": -0.648,
         "max_x": 0.648,
@@ -350,7 +350,7 @@
     {
       "id": "center_divider_tag1",
       "tag": "tag1",
-      "description": "90 mm timber (H90) on the tagmate boundary between the frame and the exchange zone.",
+      "description": "90 mm timber (H90) on the tagmate boundary between the frame and the exchange zone. Robots may enter its airspace and touch their own side's face, but not its top or the tagmate side's face; objects must not touch its top (II-1).",
       "bounds_ros": {
         "min_x": -0.045,
         "max_x": 0.045,
@@ -388,7 +388,7 @@
     {
       "id": "no_entry_frame_tag2",
       "tag": "tag2",
-      "description": "90 mm timber frame (H90) around the no-entry zone, open toward the summit.",
+      "description": "90 mm timber frame (H90) around the no-entry zone, open toward the summit. Robots may touch its outer face but not its top or inner face; objects must not touch its top (II-7).",
       "bounds_ros": {
         "min_x": -0.648,
         "max_x": 0.648,
@@ -400,7 +400,7 @@
     {
       "id": "center_divider_tag2",
       "tag": "tag2",
-      "description": "90 mm timber (H90) on the tagmate boundary between the frame and the exchange zone.",
+      "description": "90 mm timber (H90) on the tagmate boundary between the frame and the exchange zone. Robots may enter its airspace and touch their own side's face, but not its top or the tagmate side's face; objects must not touch its top (II-1).",
       "bounds_ros": {
         "min_x": -0.045,
         "max_x": 0.045,

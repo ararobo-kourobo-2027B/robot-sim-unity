@@ -79,6 +79,11 @@ namespace RobotSim.UI
         private int _lastTag1Score;
         private int _lastTag2Score;
         private string _lastEventLog = string.Empty;
+        private int _lastVGoalTag;
+
+        // Toast backgrounds in the tag colors (TAG 1 green, TAG 2 yellow)
+        private static readonly Color ColToastTag1 = new Color(0.08f, 0.40f, 0.20f, 0.96f);
+        private static readonly Color ColToastTag2 = new Color(0.55f, 0.42f, 0.04f, 0.96f);
 
         // Demo Mode Elements
         private readonly Image[] _stepCardBgs = new Image[4];
@@ -134,6 +139,7 @@ namespace RobotSim.UI
                 _lastTag1Score = _match.Tag1Score.totalScore;
                 _lastTag2Score = _match.Tag2Score.totalScore;
                 _lastEventLog = _match.LatestEventLog ?? string.Empty;
+                _lastVGoalTag = _match.VGoalTag;
             }
         }
 
@@ -642,19 +648,24 @@ namespace RobotSim.UI
             {
                 string capStr = _match.CapMode == ScoringCapMode.UnlimitedPerTier_Max600 ? "600pt" : "350pt";
                 string modeStr = isDemoMode ? $"最高得点デモ ({capStr})" : $"SIM ({capStr})";
-                _txtPhaseBadge.text = $"{modeStr}  |  {_match.CurrentPhase.ToString().ToUpperInvariant()}";
+                string vGoal = _match.VGoalTag != 0 ? $"  |  V GOAL TAG {_match.VGoalTag}" : string.Empty;
+                _txtPhaseBadge.text = $"{modeStr}  |  {_match.CurrentPhase.ToString().ToUpperInvariant()}{vGoal}";
             }
 
-            // Detect Score Jumps or Foul Events for Toast Banner
-            if (t1.totalScore > _lastTag1Score)
+            // Toast banner: V goal first, then score jumps, then forced retries and removed objects
+            if (_match.VGoalTag != 0 && _match.VGoalTag != _lastVGoalTag)
+            {
+                ShowToast($"V ゴール！  TAG {_match.VGoalTag} の勝利が確定", _match.VGoalTag == 1 ? ColToastTag1 : ColToastTag2, 6f);
+            }
+            else if (t1.totalScore > _lastTag1Score)
             {
                 int delta = t1.totalScore - _lastTag1Score;
-                ShowToast($"TAG 1  +{delta} pt !  (合計 {t1.totalScore} pt)", new Color(0.55f, 0.14f, 0.16f, 0.96f));
+                ShowToast($"TAG 1  +{delta} pt !  (合計 {t1.totalScore} pt)", ColToastTag1);
             }
             else if (t2.totalScore > _lastTag2Score)
             {
                 int delta = t2.totalScore - _lastTag2Score;
-                ShowToast($"TAG 2  +{delta} pt !  (合計 {t2.totalScore} pt)", new Color(0.12f, 0.28f, 0.58f, 0.96f));
+                ShowToast($"TAG 2  +{delta} pt !  (合計 {t2.totalScore} pt)", ColToastTag2);
             }
             else if (!string.IsNullOrEmpty(_match.LatestEventLog) && _match.LatestEventLog != _lastEventLog)
             {
@@ -662,11 +673,16 @@ namespace RobotSim.UI
                 {
                     ShowToast(_match.LatestEventLog, new Color(0.65f, 0.35f, 0.04f, 0.96f));
                 }
+                else if (_match.LatestEventLog.Contains("REMOVED"))
+                {
+                    ShowToast(_match.LatestEventLog, new Color(0.28f, 0.31f, 0.38f, 0.96f));
+                }
             }
 
             _lastTag1Score = t1.totalScore;
             _lastTag2Score = t2.totalScore;
             _lastEventLog = _match.LatestEventLog ?? string.Empty;
+            _lastVGoalTag = _match.VGoalTag;
 
             if (_toastTimer > 0f)
             {
@@ -680,12 +696,12 @@ namespace RobotSim.UI
             }
         }
 
-        private void ShowToast(string message, Color bgColor)
+        private void ShowToast(string message, Color bgColor, float seconds = 3.0f)
         {
             if (_txtToast == null || _toastBg == null || _toastGroup == null) return;
             _txtToast.text = message;
             _toastBg.color = bgColor;
-            _toastTimer = 3.0f;
+            _toastTimer = seconds;
             _toastGroup.alpha = 1f;
         }
 

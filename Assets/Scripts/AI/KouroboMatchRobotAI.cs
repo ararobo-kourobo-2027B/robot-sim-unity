@@ -314,7 +314,7 @@ namespace RobotSim.AI
                 }
                 _targetBall = null;
                 _mech.SetTargetPose(0.04f, 0.08f);
-                if (useExchangeStrategy)
+                if (useExchangeStrategy && !HoldsTagmateColoredBucket())
                 {
                     CurrentState = AIState.MoveToExchange;
                 }
@@ -334,7 +334,15 @@ namespace RobotSim.AI
                 {
                     if (_mech.HeldBucket != null && _mech.HeldBalls.Count > 0)
                         _mech.DepositHeldBalls(_mech.HeldBucket);
-                    CurrentState = useExchangeStrategy ? AIState.MoveToExchange : AIState.ApproachMountain;
+                    if (useExchangeStrategy && !HoldsTagmateColoredBucket())
+                    {
+                        CurrentState = AIState.MoveToExchange;
+                    }
+                    else
+                    {
+                        ChoosePlannedTier();
+                        CurrentState = AIState.ApproachMountain;
+                    }
                     _stateTimer = 0f;
                     return;
                 }
@@ -841,7 +849,7 @@ namespace RobotSim.AI
             for (int i = 0; i < all.Length; i++)
             {
                 var p = all[i];
-                if (p == null || p.kind != PropKind.Bucket || p.IsHeldByRobot || p.OutOfFieldInvalid) continue;
+                if (p == null || p.kind != PropKind.Bucket || p.IsHeldByRobot || p.IsUnusable) continue;
                 if (p.originTag != _identity.tagTeam || p.originSide != _identity.fieldSide) continue;
                 Vector3 r = ROSCoordinateConverter.UnityToROSPosition(p.transform.position);
                 if (exchange.Contains(r.x, r.y)) return p;
@@ -973,6 +981,19 @@ namespace RobotSim.AI
             return false;
         }
 
+        /// <summary>
+        /// A tagmate-colored bucket already counts x5 on the own side (III-2 c), e.g. one the referees returned to the
+        /// own storage after a retry (III-5-2), so it goes straight to Mt. Fuji.
+        /// </summary>
+        private bool HoldsTagmateColoredBucket()
+        {
+            return _mech.HeldBucket != null && _mech.HeldBucket.originSide != _identity.fieldSide;
+        }
+
+        /// <summary>
+        /// Nearest usable prop of the own tag in the own storage. Tagmate-colored props come first: after a retry the
+        /// referees put everything the robot held back in its own storage (III-5-2).
+        /// </summary>
         private KouroboPropState FindStorageProp(PropKind kind)
         {
             RosBounds2D storage = _match.Config.GetStorageZone(_identity.tagTeam, _identity.fieldSide);
@@ -984,24 +1005,41 @@ namespace RobotSim.AI
             var all = FindObjectsByType<KouroboPropState>();
             KouroboPropState best = null;
             float bestDist = float.MaxValue;
+            bool bestIsTagmateColor = false;
 
             for (int i = 0; i < all.Length; i++)
             {
                 var p = all[i];
-                if (p == null || p.kind != kind || p.IsHeldByRobot || p.OutOfFieldInvalid) continue;
-                if (p.originTag != _identity.tagTeam || p.originSide != _identity.fieldSide) continue;
+                if (p == null || p.kind != kind || p.IsHeldByRobot || p.IsUnusable) continue;
+                if (p.originTag != _identity.tagTeam) continue;
                 Vector3 r = ROSCoordinateConverter.UnityToROSPosition(p.transform.position);
                 if (r.z > 0.35f) continue; // Ignore props already placed on Hut or Summit
                 if (r.x < minX || r.x > maxX || r.y < minY || r.y > maxY) continue;
+                // A ball the referees returned inside a bucket rides along with that bucket
+                if (kind == PropKind.Ball && IsInsideStandingBucket(p, all)) continue;
 
+                bool tagmateColor = p.originSide != _identity.fieldSide;
                 float d = Vector3.Distance(transform.position, p.transform.position);
-                if (d < bestDist)
+                if ((tagmateColor && !bestIsTagmateColor) || (tagmateColor == bestIsTagmateColor && d < bestDist))
                 {
                     bestDist = d;
                     best = p;
+                    bestIsTagmateColor = tagmateColor;
                 }
             }
             return best;
+        }
+
+        private static bool IsInsideStandingBucket(KouroboPropState ball, KouroboPropState[] all)
+        {
+            for (int i = 0; i < all.Length; i++)
+            {
+                var p = all[i];
+                if (p != null && p.kind == PropKind.Bucket && !p.IsHeldByRobot && !p.IsRemovedFromPlay &&
+                    p.ContainsBallCenter(ball.transform.position))
+                    return true;
+            }
+            return false;
         }
 
         private KouroboPropState FindExchangeZoneProp(PropKind kind, bool partnerColorOnly)
@@ -1011,7 +1049,7 @@ namespace RobotSim.AI
             for (int i = 0; i < all.Length; i++)
             {
                 var p = all[i];
-                if (p == null || p.kind != kind || p.IsHeldByRobot || p.OutOfFieldInvalid) continue;
+                if (p == null || p.kind != kind || p.IsHeldByRobot || p.IsUnusable) continue;
                 if (p.originTag != _identity.tagTeam) continue;
                 if (partnerColorOnly && p.originSide == _identity.fieldSide) continue;
                 Vector3 r = ROSCoordinateConverter.UnityToROSPosition(p.transform.position);

@@ -7,7 +7,7 @@ Convert field.stl (mm, CAD coordinates) into:
   - config/kourobo2027_map.json (ROS REP-103 & Unity coordinates of zones, mountain, props)
 
 The zone, mountain and obstacle sections of the JSON come from the official field drawing
-(競技フィールド図面 ver1, 2026-11-16) and rulebook (ver1, 2026-11-18), not from the STL.
+(競技フィールド図面 ver2, 2026-12-13) and rulebook (ver2, 2026-12-13), not from the STL.
 Only the initial bucket and ball positions are taken from the STL.
 
   python tools/convert_field_stl.py               # full conversion (needs raw/field.stl)
@@ -76,8 +76,9 @@ def official_sections():
         "fence_inner_bounds_ros": _box(-FENCE_INNER_HALF_X, FENCE_INNER_HALF_X, -FENCE_INNER_HALF_Y, FENCE_INNER_HALF_Y),
     }
     mountain = {
-        "description": "Mt. Fuji: summit, huts and trailheads. It and its airspace are shared by both tags (II-1); "
-                       "objects count only on the own team's side (II-6).",
+        "description": "Mt. Fuji: summit, huts and trailheads. Both tags may enter it and its airspace, with no "
+                       "front-back boundary (II-1, II-6). The desk seam x = 0 splits it into the two teams' halves; "
+                       "robots must not cross it, and objects count only on the own team's half.",
         "shared_bounds_ros": _box(-TRAILHEAD_OUTER_X, TRAILHEAD_OUTER_X, -MOUNTAIN_HALF_Y, MOUNTAIN_HALF_Y),
         "summit": {
             "bounds_ros": _box(-SUMMIT_HALF_X, SUMMIT_HALF_X, -MOUNTAIN_HALF_Y, MOUNTAIN_HALF_Y),
@@ -103,13 +104,15 @@ def official_sections():
             "id": f"no_entry_{tag}",
             "tag": tag,
             "description": "No-entry zone 1116x410 in front of the summit, inside the timber frame. "
-                           "Touching its floor is a forced retry; its airspace is allowed (II-7).",
+                           "Touching its floor is a forced retry; only the own team's half of the own tag's "
+                           "zone may be entered from above (II-7).",
             "bounds_ros": _box(-NO_ENTRY_HALF_X, NO_ENTRY_HALF_X, sy * MOUNTAIN_HALF_Y, sy * NO_ENTRY_FAR_Y),
         })
         exchange.append({
             "id": f"exchange_{tag}",
             "tag": tag,
-            "description": "Object exchange zone 900x1200 on the tagmate boundary at the fence (II-4).",
+            "description": "Object exchange zone 900x1200 on the tagmate boundary at the fence; "
+                           "it has no tagmate boundary inside (II-4).",
             "bounds_ros": _box(-EXCHANGE_HALF_X, EXCHANGE_HALF_X, sy * EXCHANGE_NEAR_Y, sy * FLOOR_HALF_Y),
         })
 
@@ -121,14 +124,16 @@ def official_sections():
                 "id": f"trailhead_{key}",
                 "tag": tag,
                 "side": side,
-                "description": "Own team's side of the trailhead floor (x1).",
+                "description": "Trailhead floor on this tag's half of the side (x1). Mt. Fuji has no "
+                               "front-back boundary, so a team also scores on the other tag's half (II-6).",
                 "bounds_ros": _box(sx * HUT_OUTER_X, sx * TRAILHEAD_OUTER_X, 0.0, sy * MOUNTAIN_HALF_Y),
             })
             storages.append({
                 "id": f"storage_{key}",
                 "tag": tag,
                 "side": side,
-                "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere in it (II-5).",
+                "description": "Object storage 350x2400; the enemy tag places 3 buckets and 6 balls anywhere "
+                               "in it, and nothing is replenished (II-5).",
                 "bounds_ros": _box(sx * STORAGE_INNER_X, sx * FLOOR_HALF_X, 0.0, sy * STORAGE_LENGTH_Y),
             })
             team_areas.append({
@@ -152,14 +157,18 @@ def official_sections():
         obstacles.append({
             "id": f"no_entry_frame_{tag}",
             "tag": tag,
-            "description": "90 mm timber frame (H90) around the no-entry zone, open toward the summit.",
+            "description": "90 mm timber frame (H90) around the no-entry zone, open toward the summit. "
+                           "Robots may touch its outer face but not its top or inner face; objects must not "
+                           "touch its top (II-7).",
             "bounds_ros": _box(-SUMMIT_HALF_X, SUMMIT_HALF_X, sy * MOUNTAIN_HALF_Y, sy * NO_ENTRY_FRAME_FAR_Y),
             "height_m": TIMBER_HEIGHT,
         })
         obstacles.append({
             "id": f"center_divider_{tag}",
             "tag": tag,
-            "description": "90 mm timber (H90) on the tagmate boundary between the frame and the exchange zone.",
+            "description": "90 mm timber (H90) on the tagmate boundary between the frame and the exchange zone. "
+                           "Robots may enter its airspace and touch their own side's face, but not its top or "
+                           "the tagmate side's face; objects must not touch its top (II-1).",
             "bounds_ros": _box(-DIVIDER_HALF_X, DIVIDER_HALF_X, sy * NO_ENTRY_FRAME_FAR_Y, sy * EXCHANGE_NEAR_Y),
             "height_m": TIMBER_HEIGHT,
         })
@@ -189,7 +198,7 @@ def build_map_data(bucket_positions, ball_positions):
     return {
         "meta": {
             "competition": "Kourobo 2027 - Mt. Fuji Climbing (富士登山)",
-            "source": "競技フィールド図面 ver1 (2026-11-16), ルールブック ver1 (2026-11-18); props from field.stl",
+            "source": "競技フィールド図面 ver2 (2026-12-13), ルールブック ver2 (2026-12-13); props from field.stl",
             "ros_frame": "map (REP-103: X-right/east, Y-tag1_to_tag2, Z-up, units: m)",
             "unity_conversion": "unity = (-ros_y, ros_z, ros_x)",
             "stl_origin_offset_mm": [CENTER_X_MM, CENTER_Y_MM, FLOOR_Z_MM],

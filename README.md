@@ -28,11 +28,11 @@
 
 | やりたいこと | Unity シミュレータで使う機能・ファイル | ROS 2 トピック / 連携ポイント |
 |---|---|---|
-| **① シミュレーション（Unity）** | `Kourobo2027_SimScene.unity`（4台対戦・ルール検証）<br>`Kourobo2027_MaxScoreDemo.unity`（戦略イメージ確認） | 単体プレイで物理・機構・ルール挙動を確認 |
+| **① シミュレーション（Unity）** | `Kourobo2027_SimScene.unity`（4台対戦・ルール検証）<br>`Kourobo2027_MaxScoreDemo.unity`（戦略イメージ確認） | 単体プレイ＋`/sim/reset_match`, `/sim/randomize_storage` で反復検証 |
 | **② Jetson / Ubuntu 24.04 環境連携** | `Assets/Ros2ForUnity`（Jazzy standalone 版を同梱） | Unity 側は ROS 2 を `source` せず起動し、`ROS_DOMAIN_ID` を合わせるだけで通信可能 |
 | **③ 自己位置推定（`gn10-pointcloud-localization`）** | `LivoxMid360Sim`, `ROSTfPublisher`<br>静的 3D マップ: `config/kourobo2027_static.pcd` | `/livox/lidar` (`PointCloud2`)<br>`/livox/imu` (`Imu`), `/tf`, `/clock` |
 | **④ 経路生成・経路追従・強化学習 ＆ 指令追従精度確認** | `KinematicOmniDrive`, `RobotMechanismController`<br>`Kourobo2027Dashboard`（**RMS 追従誤差表示**）<br>座標・ゾーン定義: `config/kourobo2027_map.json` | `/cmd_vel` (Sub), `/mechanism_cmd` (Sub)<br>`/mechanism_state` (Pub), `/sim/match_state` (Pub)<br>`/robot/emergency_stop` (Sub) |
-| **⑤ 物体認識（カメラ / RealSense）** | `RealSenseDepthSim`（D435i モデル・RGB+深度） | `/camera/camera/color/image_raw`<br>`/camera/camera/depth/image_rect_raw`<br>`.../camera_info` |
+| **⑤ 物体認識（カメラ / RealSense）** | `RealSenseDepthSim`（D435i モデル・RGB+深度）<br>ランダム配置リセット: `/sim/randomize_storage` | `/camera/camera/color/image_raw`<br>`/camera/camera/depth/image_rect_raw`<br>`.../camera_info` |
 
 ---
 
@@ -62,15 +62,17 @@ ros2 launch robot_bringup kourobo2027_sim.launch.py
 
 ---
 
-## 4. ROS 2 トピック一覧
+## 4. ROS 2 トピック・サービス一覧
 
-| トピック | 型 | 方向 | 内容 |
+| トピック / サービス | 型 | 方向 | 内容 |
 |---|---|---|---|
 | `/cmd_vel` | `geometry_msgs/msg/Twist` | Sub | ロボット速度指令 |
 | `/mechanism_cmd` | `std_msgs/msg/Float64MultiArray` | Sub | `[lift_m, reach_m, bucket, ball, drop]` |
 | `/mechanism_state` | `std_msgs/msg/Float64MultiArray` | Pub | `[actual_lift_m, actual_reach_m, has_bucket, balls]` |
 | `/robot/emergency_stop` | `std_msgs/msg/Bool` | Sub | 遠隔非常停止 (Ⅳ-2⑨) |
 | `/sim/match_state` | `std_msgs/msg/String` | Pub | 試合フェーズ・残り時間・スコア・Vゴール JSON |
+| `/sim/reset_match` | `std_srvs/srv/SetBool` | Srv | 試合リセット（`data: true` で置き場ランダム配置） |
+| `/sim/randomize_storage` | `std_srvs/srv/Trigger` | Srv | 置き場バケツ・ボールのみランダム再配置 |
 | `/clock` | `rosgraph_msgs/msg/Clock` | Pub | シミュレーション時刻 |
 | `/tf` | `tf2_msgs/msg/TFMessage` | Pub | `base_link -> livox_frame / camera_depth_optical_frame` |
 | `/livox/lidar` | `sensor_msgs/msg/PointCloud2` | Pub | Mid-360 3D 点群 |
@@ -98,6 +100,7 @@ python3 tools/export_static_pcd.py config/kourobo2027_static.pcd 0.025
 
 ## 6. 関連ドキュメント・ライセンス
 
+- [docs/upper_layer_plan.md](docs/upper_layer_plan.md): 上位レイヤー（Jetson / ROS 2）設計仕様と下位・機械班への要求仕様
 - [docs/field_coordinates.md](docs/field_coordinates.md): 座標系（ROS `map` ⇔ Unity）、公式図面寸法、審判判定仕様
 - [docs/simulation_details.md](docs/simulation_details.md): コライダー構成、物理マテリアル係数、URP 17.7 描画の内部仕様
 - [docs/unity-agent.md](docs/unity-agent.md): Unity Pipeline / CLI を使ったエージェント操作・自動検証手順

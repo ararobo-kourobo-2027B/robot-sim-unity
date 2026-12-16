@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using UnityEngine;
 using ROS2;
+using RobotSim.AI;
 using RobotSim.Control;
 using RobotSim.Core;
 using RobotSim.Sensors;
@@ -103,10 +105,25 @@ namespace RobotSim.Rules
         private readonly Dictionary<KouroboRobotIdentity, float> _retryCooldownUntil = new Dictionary<KouroboRobotIdentity, float>();
         private readonly System.Random _rng = new System.Random(2027);
 
+        private sealed class PendingServiceOp
+        {
+            public bool ResetMatch;
+            public bool RandomizeStorage;
+            public ManualResetEventSlim Done;
+            public bool Abandoned;
+            public bool Succeeded;
+            public string Message;
+        }
+
         private ROS2UnityComponent _ros2Unity;
         private ROS2Node _node;
         private IPublisher<std_msgs.msg.String> _matchStatePub;
         private ISubscription<std_msgs.msg.Bool> _estopSub;
+        private IService<std_srvs.srv.SetBool_Request, std_srvs.srv.SetBool_Response> _resetMatchSrv;
+        private IService<std_srvs.srv.Trigger_Request, std_srvs.srv.Trigger_Response> _randomizeStorageSrv;
+        private readonly object _serviceLock = new object();
+        private readonly Queue<PendingServiceOp> _pendingServiceOps = new Queue<PendingServiceOp>();
+        private volatile bool _isDestroyed;
         private float _lastRosPubTime = -1f;
         private bool _pendingRemoteEstop;
         private bool _hasRemoteEstopUpdate;
@@ -164,7 +181,140 @@ namespace RobotSim.Rules
                     _pendingRemoteEstop = msg.Data;
                     _hasRemoteEstopUpdate = true;
                 });
+                _resetMatchSrv = _node.CreateService<std_srvs.srv.SetBool_Request, std_srvs.srv.SetBool_Response>(
+                    "/sim/reset_match", HandleResetMatchService);
+                _randomizeStorageSrv = _node.CreateService<std_srvs.srv.Trigger_Request, std_srvs.srv.Trigger_Response>(
+                    "/sim/randomize_storage", HandleRandomizeStorageService);
             }
+        }
+
+        private std_srvs.srv.SetBool_Response HandleResetMatchService(std_srvs.srv.SetBool_Request req)
+        {
+            (bool ok, string msg) = DispatchServiceOnMainThread(resetMatch: true, randomizeStorage: req != null && req.Data);
+            return new std_srvs.srv.SetBool_Response { Success = ok, Message = msg };
+        }
+
+        private std_srvs.srv.Trigger_Response HandleRandomizeStorageService(std_srvs.srv.Trigger_Request req)
+        {
+            (bool ok, string msg) = DispatchServiceOnMainThread(resetMatch: false, randomizeStorage: true);
+            return new std_srvs.srv.Trigger_Response { Success = ok, Message = msg };
+        }
+
+        private (bool ok, string msg) DispatchServiceOnMainThread(bool resetMatch, bool randomizeStorage)
+        {
+            if (_isDestroyed) return (false, "MatchManager is destroyed");
+            var op = new PendingServiceOp
+            {
+                ResetMatch = resetMatch,
+                RandomizeStorage = randomizeStorage,
+                Done = new ManualResetEventSlim(false)
+            };
+            lock (_serviceLock)
+            {
+                if (_isDestroyed)
+                {
+                    op.Done.Dispose();
+                    return (false, "MatchManager is destroyed");
+                }
+                _pendingServiceOps.Enqueue(op);
+            }
+
+            if (!op.Done.Wait(2000))
+            {
+                lock (_serviceLock)
+                {
+                    op.Abandoned = true;
+                    if (op.Done.IsSet) op.Done.Dispose();
+                }
+                return (false, "Timed out waiting for Unity main thread");
+            }
+
+            bool ok = op.Succeeded;
+            string msg = op.Message ?? string.Empty;
+            op.Done.Dispose();
+            return (ok, msg);
+        }
+
+        private void ProcessPendingServiceOps()
+        {
+            while (true)
+            {
+                PendingServiceOp op;
+                lock (_serviceLock)
+                {
+                    if (_pendingServiceOps.Count == 0) break;
+                    op = _pendingServiceOps.Dequeue();
+                }
+
+                try
+                {
+                    if (op.ResetMatch)
+                    {
+                        ResetMatchWithStorageMode(op.RandomizeStorage);
+                        op.Message = $"Match reset (randomize_storage={op.RandomizeStorage})";
+                    }
+                    else
+                    {
+                        RandomizeStoragePropsNow();
+                        op.Message = "Storage props randomized";
+                    }
+                    op.Succeeded = true;
+                }
+                catch (Exception ex)
+                {
+                    op.Succeeded = false;
+                    op.Message = ex.Message;
+                }
+                finally
+                {
+                    lock (_serviceLock)
+                    {
+                        op.Done.Set();
+                        if (op.Abandoned) op.Done.Dispose();
+                    }
+                }
+            }
+        }
+
+        private void OnDestroy()
+        {
+            _isDestroyed = true;
+            lock (_serviceLock)
+            {
+                while (_pendingServiceOps.Count > 0)
+                {
+                    var op = _pendingServiceOps.Dequeue();
+                    op.Succeeded = false;
+                    op.Message = "Shutting down";
+                    op.Done.Set();
+                    if (op.Abandoned) op.Done.Dispose();
+                }
+            }
+        }
+
+        public void ResetMatchWithStorageMode(bool randomizeStorage)
+        {
+            randomizeStorageOnReset = randomizeStorage;
+            StartMatch(skipSettingPhase);
+            foreach (var ai in FindObjectsByType<KouroboMatchRobotAI>())
+            {
+                if (ai != null) ai.ResetAI();
+            }
+        }
+
+        public void RandomizeStoragePropsNow()
+        {
+            EnsureConfig();
+            RefreshSceneParticipants();
+            foreach (var r in _robots)
+            {
+                if (r == null) continue;
+                var mech = r.GetComponent<RobotMechanismController>();
+                if (mech != null) mech.ReleaseAllHeldProps();
+            }
+            ResetAllProps(randomizeInStorage: true);
+            LogEvent("Storage Props Randomized");
+            EvaluateScores();
         }
 
         public void StartMatch(bool skipSetting = true)
@@ -274,7 +424,7 @@ namespace RobotSim.Rules
                     float rz = p.kind == PropKind.Ball ? 0.10f : 0.002f;
 
                     Vector3 pos = ROSCoordinateConverter.ROSToUnityPosition(rx, ry, rz);
-                    p.ResetState(pos, p.InitialUnityRot);
+                    p.ResetState(pos, p.InitialUnityRot, updateInitialPose: false);
                     cursorY += sliceH;
                 }
             }
@@ -283,6 +433,8 @@ namespace RobotSim.Rules
         private void Update()
         {
             if (_node == null) InitROS2();
+
+            ProcessPendingServiceOps();
 
             if (_hasRemoteEstopUpdate)
             {

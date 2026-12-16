@@ -796,6 +796,15 @@ namespace RobotSim.Editor
                         $"Randomized storage props {rndProps[i].name} and {rndProps[j].name} overlapped (dist={dist:F3}m).");
                 }
             }
+
+            var initialPositions = new List<Vector3>(rndProps.Count);
+            foreach (var p in rndProps) initialPositions.Add(p.InitialUnityPos);
+            mgr.ResetPropsList(rndProps, randomizeInStorage: false);
+            for (int i = 0; i < rndProps.Count; i++)
+            {
+                Check(Vector3.Distance(rndProps[i].transform.position, initialPositions[i]) < 1e-4f,
+                    $"Resetting {rndProps[i].name} without randomization after randomization must restore its original pose.");
+            }
         }
 
         private static void ExpectScore(Kourobo2027MatchManager mgr, List<KouroboPropState> props, int expected, string what)

@@ -109,10 +109,13 @@ namespace RobotSim.Rules
             ResetState(spawnPosUnity, spawnRotUnity);
         }
 
-        public void ResetState(Vector3 spawnPosUnity, Quaternion spawnRotUnity)
+        public void ResetState(Vector3 spawnPosUnity, Quaternion spawnRotUnity, bool updateInitialPose = true)
         {
-            initialUnityPos = spawnPosUnity;
-            initialUnityRot = spawnRotUnity;
+            if (updateInitialPose)
+            {
+                initialUnityPos = spawnPosUnity;
+                initialUnityRot = spawnRotUnity;
+            }
             EnteredOwnExchangeZone = false;
             OutOfFieldInvalid = false;
             EnteredEnemyTerritoryInvalid = false;

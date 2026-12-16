@@ -29,7 +29,7 @@
 | やりたいこと | Unity シミュレータで使う機能・ファイル | ROS 2 トピック / 連携ポイント |
 |---|---|---|
 | **① シミュレーション（Unity）** | `Kourobo2027_SimScene.unity`（4台対戦・ルール検証）<br>`Kourobo2027_MaxScoreDemo.unity`（戦略イメージ確認） | 単体プレイ＋`/sim/reset_match`, `/sim/randomize_storage` で反復検証 |
-| **② Jetson / Ubuntu 24.04 環境連携** | `Assets/Ros2ForUnity`（Jazzy standalone 版を同梱） | Unity 側は ROS 2 を `source` せず起動し、`ROS_DOMAIN_ID` を合わせるだけで通信可能 |
+| **② Jetson Orin Nano / Ubuntu 24.04 環境連携** | `Assets/Ros2ForUnity`（Jazzy standalone 版を同梱） | Unity 側は ROS 2 を `source` せず起動し、`ROS_DOMAIN_ID` を合わせるだけで通信可能 |
 | **③ 自己位置推定（`gn10-pointcloud-localization`）** | `LivoxMid360Sim`, `ROSTfPublisher`<br>静的 3D マップ: `config/kourobo2027_static.pcd` | `/livox/lidar` (`PointCloud2`)<br>`/livox/imu` (`Imu`), `/tf`, `/clock` |
 | **④ 経路生成・経路追従・強化学習 ＆ 指令追従精度確認** | `KinematicOmniDrive`, `RobotMechanismController`<br>`Kourobo2027Dashboard`（**RMS 追従誤差表示**）<br>座標・ゾーン定義: `config/kourobo2027_map.json` | `/cmd_vel` (Sub), `/mechanism_cmd` (Sub)<br>`/mechanism_state` (Pub), `/sim/match_state` (Pub)<br>`/robot/emergency_stop` (Sub) |
 | **⑤ 物体認識（カメラ / RealSense）** | `RealSenseDepthSim`（D435i モデル・RGB+深度）<br>ランダム配置リセット: `/sim/randomize_storage` | `/camera/camera/color/image_raw`<br>`/camera/camera/depth/image_rect_raw`<br>`.../camera_info` |
@@ -50,7 +50,7 @@
 | `I / K` | アーム伸縮（リーチ） | `C` | カメラ視点切替 |
 | `F / Space` | バケツ 把持 / 解放 | `G / V` | ボール 把持 / 解放 |
 
-### ROS 2（Ubuntu 24.04 Jazzy / Jetson）との連携
+### ROS 2（Ubuntu 24.04 Jazzy / Jetson Orin Nano）との連携
 - Unity 側は ROS 2 ライブラリ（`Ros2ForUnity` Jazzy standalone）を同梱しているため、**ROS 2 を `source` していない環境**（Unity Hub 等）から起動してください（`source` 済み端末からの起動は動作不良の原因になります）。
 - Unity と ROS 2 側の `ROS_DOMAIN_ID`（既定 `0`）を一致させて `Kourobo2027_SimScene.unity` を Play し、ROS 2 側でナビゲーションや自己位置推定を起動します：
 
@@ -100,7 +100,7 @@ python3 tools/export_static_pcd.py config/kourobo2027_static.pcd 0.025
 
 ## 6. 関連ドキュメント・ライセンス
 
-- [docs/upper_layer_plan.md](docs/upper_layer_plan.md): 上位レイヤー（Jetson / ROS 2）設計仕様と下位・機械班への要求仕様
+- [docs/upper_layer_plan.md](docs/upper_layer_plan.md): 上位レイヤー（Jetson Orin Nano / ROS 2）方針・下位への要望まとめ
 - [docs/field_coordinates.md](docs/field_coordinates.md): 座標系（ROS `map` ⇔ Unity）、公式図面寸法、審判判定仕様
 - [docs/simulation_details.md](docs/simulation_details.md): コライダー構成、物理マテリアル係数、URP 17.7 描画の内部仕様
 - [docs/unity-agent.md](docs/unity-agent.md): Unity Pipeline / CLI を使ったエージェント操作・自動検証手順

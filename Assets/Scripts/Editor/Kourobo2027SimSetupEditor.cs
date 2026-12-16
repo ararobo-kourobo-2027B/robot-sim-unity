@@ -353,7 +353,7 @@ namespace RobotSim.Editor
 
             if (bucketAsset != null && mapData.props.buckets != null)
             {
-                // Clear polycarbonate PO-24A buckets: the team color is the colored paper disc inside the bottom (rulebook ver2, VI)
+                // Clear polycarbonate PO-24A buckets: the team color is the colored paper disc inside the bottom (rulebook ver2, V)
                 Material bucketMat = CreateTransparentMat("Mat_BucketClear", new Color(0.90f, 0.92f, 0.95f, 0.32f), 0.88f);
                 Material paperRed = CreateMat("Mat_PaperRed", new Color(0.92f, 0.14f, 0.14f), 0f, 0.12f);
                 Material paperBlue = CreateMat("Mat_PaperBlue", new Color(0.14f, 0.34f, 0.94f), 0f, 0.12f);
@@ -441,7 +441,7 @@ namespace RobotSim.Editor
         }
 
         /// <summary>
-        /// Team color paper disc cut to fit the bottom and laid inside the bucket (rulebook ver2, VI). The bucket mesh's
+        /// Team color paper disc cut to fit the bottom and laid inside the bucket (rulebook ver2, V). The bucket mesh's
         /// inner bottom is at y = 0.003 m with a 0.105 m radius; the disc is 1 mm thick. It has no collider.
         /// </summary>
         public static GameObject AddTeamDisc(GameObject bucketObj, Material paper)

@@ -194,6 +194,10 @@ namespace RobotSim.Editor
             ExpectNoFoul("Arm just above the frame (own part airspace, frame included)");
             Pose(-0.40f, -1.40f, -0.40f, -0.88f, 0.11f);
             ExpectFoul("Arm resting on the frame top", "timber");
+            Pose(-0.40f, -1.40f, -0.30f, -0.60f, 0.095f);
+            ExpectNoFoul("Arm floating inside own no-entry zone away from inner walls");
+            Pose(-0.40f, -1.40f, -0.30f, -0.753f, 0.095f);
+            ExpectFoul("Arm touching the inner face of the no-entry frame", "inner face");
 
             // Tagmate boundary (II-1, III-6-1 h, k): no Mt. Fuji exemption since ver2
             Pose(0.35f, -1.60f, 0.35f, -1.60f, 0.60f);
@@ -212,6 +216,10 @@ namespace RobotSim.Editor
             ExpectNoFoul("Arm in the airspace above the boundary timber, up to its far face");
             Pose(-0.44f, -1.60f, -0.12f, -1.60f, 0.30f);
             ExpectFoul("Arm past the far face of the boundary timber", "tagmate");
+            Pose(-0.44f, -2.10f, -0.15f, -2.10f, 0.30f);
+            ExpectNoFoul("Arm straddling exchange zone and divider airspace within divider width");
+            Pose(-0.44f, -2.10f, 0.0f, -2.10f, 0.30f);
+            ExpectFoul("Arm straddling exchange zone and divider airspace wider than divider", "tagmate");
             Pose(-0.44f, -1.60f, -0.15f, -1.60f, 0.11f);
             ExpectFoul("Arm resting on the boundary timber", "timber");
             Pose(-0.44f, -1.44f, 0.0f, -0.30f, 1.65f);

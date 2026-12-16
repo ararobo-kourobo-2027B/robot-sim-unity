@@ -406,6 +406,13 @@ namespace RobotSim.Rules
                             return true;
                         }
                     }
+
+                    if (TouchesNoEntryInnerFace(Config.NoEntryTag1, true, minX, maxX, minY, maxY) ||
+                        TouchesNoEntryInnerFace(Config.NoEntryTag2, false, minX, maxX, minY, maxY))
+                    {
+                        reason = "Touched the inner face of the no-entry frame (III-6-1d)";
+                        return true;
+                    }
                 }
 
                 // II-6 / III-6-1 o: the top of the upper summit desks and of the hut boxes must not be touched
@@ -458,8 +465,9 @@ namespace RobotSim.Rules
                 {
                     bool insideExchange = minY >= exchange.min_y - ZoneEdgeToleranceM && maxY <= exchange.max_y + ZoneEdgeToleranceM &&
                         (left ? maxX <= exchange.max_x + ZoneEdgeToleranceM : minX >= exchange.min_x - ZoneEdgeToleranceM);
+                    RosBounds2D exchangeAndDivider = exchange.Union(divider);
                     bool overDivider = minZ >= timberTop &&
-                        minY >= divider.min_y - ZoneEdgeToleranceM && maxY <= divider.max_y + ZoneEdgeToleranceM &&
+                        minY >= exchangeAndDivider.min_y - ZoneEdgeToleranceM && maxY <= exchangeAndDivider.max_y + ZoneEdgeToleranceM &&
                         (left ? maxX <= divider.max_x + ZoneEdgeToleranceM : minX >= divider.min_x - ZoneEdgeToleranceM);
                     if (!insideExchange && !overDivider)
                     {
@@ -479,6 +487,16 @@ namespace RobotSim.Rules
         {
             return Mathf.Min(maxX, f.max_x) - Mathf.Max(minX, f.min_x) > depth &&
                    Mathf.Min(maxY, f.max_y) - Mathf.Max(minY, f.min_y) > depth;
+        }
+
+        private static bool TouchesNoEntryInnerFace(RosBounds2D noEntry, bool isTag1, float minX, float maxX, float minY, float maxY)
+        {
+            if (!noEntry.Overlaps(minX, maxX, minY, maxY)) return false;
+            bool touchesSide = minX <= noEntry.min_x + TopContactToleranceM || maxX >= noEntry.max_x - TopContactToleranceM;
+            bool touchesFar = isTag1
+                ? minY <= noEntry.min_y + TopContactToleranceM
+                : maxY >= noEntry.max_y - TopContactToleranceM;
+            return touchesSide || touchesFar;
         }
 
         public void TriggerForcedRetry(KouroboRobotIdentity robot, string reason)

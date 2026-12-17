@@ -81,6 +81,9 @@ namespace RobotSim.Sensors
         private double _imuPreviousTime;
         private bool _imuHavePose;
         private readonly Queue<sensor_msgs.msg.Imu> _completedImus = new Queue<sensor_msgs.msg.Imu>();
+        // Held for a whole drain. Update()'s fallback and the ROS background tick both
+        // drain the completed queues; one drainer at a time keeps publish order intact.
+        private readonly object _drainLock = new object();
         private bool _destroying;
         private Quaternion _livoxToBaseRos = Quaternion.identity;
         private Quaternion _baseToLivoxRos = Quaternion.identity;
@@ -524,22 +527,34 @@ namespace RobotSim.Sensors
             // Their device-rate clocks already live in the physics samplers. A
             // second wall-time clock here permanently retains any readback/Editor
             // stall as latency, even after the stall has ended.
-            PublishReadyImus(horizon, sendImu);
-            int ready;
-            lock (_scanLock) ready = _completedScans.Count;
-            for (int i = 0; i < ready; i++)
+            // If the other thread is already draining, it publishes what is ready;
+            // anything newer is picked up on the next tick.
+            if (!System.Threading.Monitor.TryEnter(_drainLock)) return;
+            try
             {
-                ScanFrame scan;
-                lock (_scanLock)
-                {
-                    if (_completedScans.Peek().EndTime > horizon + 1e-9) break;
-                    scan = _completedScans.Dequeue();
-                }
-                // A GPU result can arrive while this executor is already draining.
-                // Send available IMU coverage before each cloud as well as at entry.
-                // DDS/subscriber callback ordering across topics is not guaranteed.
                 PublishReadyImus(horizon, sendImu);
-                PublishPointCloud(scan, sendCloud);
+                int ready;
+                lock (_scanLock) ready = _completedScans.Count;
+                for (int i = 0; i < ready; i++)
+                {
+                    ScanFrame scan;
+                    lock (_scanLock)
+                    {
+                        // OnDestroy may clear the queue after the count snapshot.
+                        if (_completedScans.Count == 0 ||
+                            _completedScans.Peek().EndTime > horizon + 1e-9) break;
+                        scan = _completedScans.Dequeue();
+                    }
+                    // A GPU result can arrive while this executor is already draining.
+                    // Send available IMU coverage before each cloud as well as at entry.
+                    // DDS/subscriber callback ordering across topics is not guaranteed.
+                    PublishReadyImus(horizon, sendImu);
+                    PublishPointCloud(scan, sendCloud);
+                }
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(_drainLock);
             }
         }
 
@@ -555,6 +570,7 @@ namespace RobotSim.Sensors
                 double time;
                 lock (_imuLock)
                 {
+                    if (_completedImus.Count == 0) break;
                     sample = _completedImus.Peek();
                     time = sample.Header.Stamp.Sec + sample.Header.Stamp.Nanosec * 1e-9;
                     if (time > horizon + 1e-9) break;

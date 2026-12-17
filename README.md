@@ -100,6 +100,7 @@ python3 tools/export_static_pcd.py config/kourobo2027_static.pcd 0.025
 
 ## 6. 関連ドキュメント・ライセンス
 
+- [docs/mechanical_overview.md](docs/mechanical_overview.md): 制御・ソフト側でやりたいこと（機械班向けのわかりやすいまとめ）
 - [docs/upper_layer_plan.md](docs/upper_layer_plan.md): 上位レイヤー（Jetson Orin Nano / ROS 2）方針・下位への要望まとめ
 - [docs/field_coordinates.md](docs/field_coordinates.md): 座標系（ROS `map` ⇔ Unity）、公式図面寸法、審判判定仕様
 - [docs/simulation_details.md](docs/simulation_details.md): コライダー構成、物理マテリアル係数、URP 17.7 描画の内部仕様

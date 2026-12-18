@@ -1,0 +1,27 @@
+[project]
+name = "kourobo2027-rl-nav-training"
+version = "0.1.0"
+description = "ML-Agents training environment for the Kourobo 2027 RL go-to-pose controller"
+# ML-Agents release/4.2.0 supports only Python 3.10.1 - 3.10.12.
+requires-python = "==3.10.12"
+dependencies = [
+    "mlagents==1.2.0.dev0",
+    "mlagents-envs==1.2.0.dev0",
+    "torch==2.8.0",
+]
+
+[tool.uv]
+package = false
+
+# ML-Agents is installed from the release/4.2.0 source clone next to this repository:
+#   git clone -b release/4.2.0 https://github.com/Unity-Technologies/ml-agents.git ../ml-agents
+[tool.uv.sources]
+mlagents = { path = "../../ml-agents/ml-agents", editable = true }
+mlagents-envs = { path = "../../ml-agents/ml-agents-envs", editable = true }
+torch = { index = "pytorch-cpu" }
+
+# The trainer's small MLPs train as fast on the CPU; the CPU wheel avoids ~3 GB of CUDA libraries.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

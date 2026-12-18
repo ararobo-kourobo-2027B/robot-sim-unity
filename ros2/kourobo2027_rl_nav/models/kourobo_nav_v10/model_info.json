@@ -1,0 +1,21 @@
+{
+  "run_id": "kourobo_nav_v10",
+  "source": "rl/results/kourobo_nav_v10/KouroboNav.onnx",
+  "sha256": "3f414e92f719001c9c10c812e261ba32f802f77fe44fc6325b6c919308f4b709",
+  "exported": "2026-12-18T07:09:17",
+  "inputs": {
+    "obs_0": [
+      "batch",
+      39
+    ]
+  },
+  "outputs": [
+    "version_number",
+    "memory_size",
+    "continuous_actions",
+    "continuous_action_output_shape",
+    "deterministic_continuous_actions"
+  ],
+  "behavior": "KouroboNav",
+  "trainer_config": "rl/config/kourobo_nav_ppo.yaml"
+}

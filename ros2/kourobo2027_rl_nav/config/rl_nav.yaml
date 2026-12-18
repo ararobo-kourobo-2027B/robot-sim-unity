@@ -1,0 +1,22 @@
+kourobo2027_rl_nav:
+  ros__parameters:
+    # Directory with policy.onnx and nav_spec.json (rl/export_policy.py writes models/<name>/).
+    # The launch file fills it in from the model argument when this is empty.
+    model_dir: ""
+    team: "tag1_left"            # tag1_left | tag1_right | tag2_left | tag2_right
+    map_frame: "map"
+    pose_topic: "/platform_constraint"
+    goal_topic: "/rl_nav/goal"
+    cancel_topic: "/rl_nav/cancel"
+    cmd_vel_topic: "/cmd_vel"
+    status_topic: "/rl_nav/status"
+    accept_predicted_pose: false
+    max_pose_age: 0.3            # s; older pose -> publish zero velocity
+    hold_mode: "stop"            # stop | policy
+    resume_factor: 2.0
+    arrival_tolerance_xy: -1.0   # m; <= 0 uses the spec (0.03)
+    arrival_tolerance_yaw: -1.0  # rad; <= 0 uses the spec (0.026)
+    arrival_hold_s: -1.0         # s; <= 0 uses the spec (0.4)
+    arrival_speed: 0.15          # m/s, loose guard on the localization-derived velocity
+    goal_margin: 0.08            # m; warn about goals closer than this to a forbidden region (training clearance)
+    speed_scale: 1.0             # scales the published command (first real-robot runs: 0.3-0.5)

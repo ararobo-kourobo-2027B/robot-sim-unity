@@ -130,6 +130,82 @@ namespace RobotSim.Control
             Vector3.zero, Vector3.zero, 0f);
         private float _trackingSquaredAvg;
 
+        /// <summary>Drive limits and wheel friction, settable at run time (RL domain randomization).</summary>
+        [System.Serializable]
+        public struct DriveDynamics
+        {
+            public float maxLinearSpeed;
+            public float maxAngularSpeed;
+            public float linearAcceleration;
+            public float brakingAcceleration;
+            public float angularAcceleration;
+            public float angularBrakingAcceleration;
+            public float maxDriveAcceleration;
+            public float maxYawDriveAcceleration;
+            public float rollingFriction;
+        }
+
+        public DriveDynamics Dynamics
+        {
+            get => new DriveDynamics
+            {
+                maxLinearSpeed = maxLinearSpeed,
+                maxAngularSpeed = maxAngularSpeed,
+                linearAcceleration = linearAcceleration,
+                brakingAcceleration = brakingAcceleration,
+                angularAcceleration = angularAcceleration,
+                angularBrakingAcceleration = angularBrakingAcceleration,
+                maxDriveAcceleration = maxDriveAcceleration,
+                maxYawDriveAcceleration = maxYawDriveAcceleration,
+                rollingFriction = rollingFriction,
+            };
+            set
+            {
+                maxLinearSpeed = Mathf.Max(0f, value.maxLinearSpeed);
+                maxAngularSpeed = Mathf.Max(0f, value.maxAngularSpeed);
+                linearAcceleration = Mathf.Max(0.01f, value.linearAcceleration);
+                brakingAcceleration = Mathf.Max(0.01f, value.brakingAcceleration);
+                angularAcceleration = Mathf.Max(0.01f, value.angularAcceleration);
+                angularBrakingAcceleration = Mathf.Max(0.01f, value.angularBrakingAcceleration);
+                maxDriveAcceleration = Mathf.Max(0.01f, value.maxDriveAcceleration);
+                maxYawDriveAcceleration = Mathf.Max(0.01f, value.maxYawDriveAcceleration);
+                rollingFriction = Mathf.Clamp01(value.rollingFriction);
+                if (_rb != null) _rb.maxAngularVelocity = Mathf.Max(_rb.maxAngularVelocity, maxAngularSpeed);
+                if (_rollingMaterial != null)
+                {
+                    _rollingMaterial.staticFriction = rollingFriction;
+                    _rollingMaterial.dynamicFriction = rollingFriction;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Places the body at a pose with the given planar velocity (Unity world) and ROS yaw rate, and clears every
+        /// command and ramp, as at the start of an RL episode.
+        /// </summary>
+        public void ResetBody(Vector3 position, Quaternion rotation, Vector3 linearVelocity, float angularRosZ)
+        {
+            lock (_commandLock)
+            {
+                _targetLocalVelocity = Vector3.zero;
+                _targetAngularZ = 0f;
+                _lastRosCmdSec = -10;
+                _externalCmdActive = false;
+                _externalLocalVelocity = Vector3.zero;
+                _externalAngularZ = 0f;
+            }
+            _manualKeyActive = false;
+            transform.SetPositionAndRotation(position, rotation);
+            _rb.position = position;
+            _rb.rotation = rotation;
+            _rb.linearVelocity = linearVelocity;
+            _rb.angularVelocity = new Vector3(0f, -angularRosZ, 0f);
+            _previousVelocityWorld = linearVelocity;
+            _accelerationWorld = Vector3.zero;
+            ResetCommandRampToBody();
+            PublishMotionState();
+        }
+
         public MotionState GetInstanceMotionState() => _instanceState;
         public Vector3 InstancePosition => _instanceState.Position;
         public Quaternion InstanceRotation => _instanceState.Rotation;

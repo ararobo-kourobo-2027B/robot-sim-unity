@@ -31,7 +31,7 @@
 | **① シミュレーション（Unity）** | `Kourobo2027_SimScene.unity`（4台対戦・ルール検証）<br>`Kourobo2027_MaxScoreDemo.unity`（戦略イメージ確認） | 単体プレイ＋`/sim/reset_match`, `/sim/randomize_storage` で反復検証 |
 | **② Jetson Orin Nano / Ubuntu 24.04 環境連携** | `Assets/Ros2ForUnity`（Jazzy standalone 版を同梱） | Unity 側は ROS 2 を `source` せず起動し、`ROS_DOMAIN_ID` を合わせるだけで通信可能 |
 | **③ 自己位置推定（`gn10-pointcloud-localization`）** | `LivoxMid360Sim`, `ROSTfPublisher`<br>静的 3D マップ: `config/kourobo2027_static.pcd` | `/livox/lidar` (`PointCloud2`)<br>`/livox/imu` (`Imu`), `/tf`, `/clock` |
-| **④ 経路生成・経路追従・強化学習 ＆ 指令追従精度確認** | `KinematicOmniDrive`, `RobotMechanismController`<br>`Kourobo2027Dashboard`（**RMS 追従誤差表示**）<br>座標・ゾーン定義: `config/kourobo2027_map.json` | `/cmd_vel` (Sub), `/mechanism_cmd` (Sub)<br>`/mechanism_state` (Pub), `/sim/match_state` (Pub)<br>`/robot/emergency_stop` (Sub) |
+| **④ 経路生成・経路追従・強化学習 ＆ 指令追従精度確認** | `KinematicOmniDrive`, `RobotMechanismController`<br>`Kourobo2027Dashboard`（**RMS 追従誤差表示**）<br>座標・ゾーン定義: `config/kourobo2027_map.json`<br>強化学習（ML-Agents）: `Kourobo2027_RLNavTraining.unity`, `rl/`, `ros2/kourobo2027_rl_nav`（[docs/rl_navigation.md](docs/rl_navigation.md)） | `/cmd_vel` (Sub), `/mechanism_cmd` (Sub)<br>`/mechanism_state` (Pub), `/sim/match_state` (Pub)<br>`/robot/emergency_stop` (Sub)<br>`/rl_nav/goal` → `/cmd_vel`（推論ノード） |
 | **⑤ 物体認識（カメラ / RealSense）** | `RealSenseDepthSim`（D435i モデル・RGB+深度）<br>ランダム配置リセット: `/sim/randomize_storage` | `/camera/camera/color/image_raw`<br>`/camera/camera/depth/image_rect_raw`<br>`.../camera_info` |
 
 ---
@@ -105,6 +105,7 @@ python3 tools/export_static_pcd.py config/kourobo2027_static.pcd 0.025
 - [docs/field_coordinates.md](docs/field_coordinates.md): 座標系（ROS `map` ⇔ Unity）、公式図面寸法、審判判定仕様
 - [docs/simulation_details.md](docs/simulation_details.md): コライダー構成、物理マテリアル係数、URP 17.7 描画の内部仕様
 - [docs/unity-agent.md](docs/unity-agent.md): Unity Pipeline / CLI を使ったエージェント操作・自動検証手順
+- [docs/rl_navigation.md](docs/rl_navigation.md): ML-Agents 強化学習による目標姿勢への移動（gn10 入力、ドメインランダム化、ROS 2 推論ノード）
 
 **ライセンス / クレジット**:  
 ベースシミュレータ [tmcit-ararobo-2026a/robot-sim-unity](https://github.com/tmcit-ararobo-2026a/robot-sim-unity)（MIT License）をベースに構築しており、本リポジトリも MIT License に準拠します。

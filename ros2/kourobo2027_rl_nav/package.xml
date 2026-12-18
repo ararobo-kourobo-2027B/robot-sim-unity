@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>kourobo2027_rl_nav</name>
+  <version>0.1.0</version>
+  <description>Reinforcement-learned go-to-pose controller for Kourobo 2027 (ML-Agents policy, gn10 localization input).</description>
+  <maintainer email="noreply@example.com">robot-sim-unity</maintainer>
+  <license>MIT</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <!-- onnxruntime is not in rosdep: pip install onnxruntime (see README.md). -->
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

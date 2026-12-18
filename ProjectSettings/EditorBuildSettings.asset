@@ -10,6 +10,6 @@ EditorBuildSettings:
     guid: af2be8961ef6e6940b17c4042e89b1d7
   - enabled: 1
     path: Assets/Scenes/Kourobo2027_MaxScoreDemo.unity
-    guid: 00000000000000000000000000000000
-  m_configObjects: {}
-  m_UseUCBPForAssetBundles: 0
+    guid: e523db2b3b433dde481569bd6bd223d8
+  m_configObjects:
+    com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}

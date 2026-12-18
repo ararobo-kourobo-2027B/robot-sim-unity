@@ -29,3 +29,7 @@
 # OS generated
 .DS_Store
 Thumbs.db
+
+# ML-Agents run timers written into the project at Play Mode exit
+Assets/ML-Agents/
+Assets/ML-Agents.meta
